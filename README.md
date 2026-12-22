@@ -1,19 +1,32 @@
 # nwatch
 
-One-shot alerts for the nixpkgs branch you follow.
+Check whether a package or version has reached your nixpkgs branch.
 
-A fix merged into `master` may still be missing from `nixos-unstable`.
-nwatch is designed to notify you when your branch includes a specific PR
-or commit, adds a package, or reaches a version you need.
+```console
+$ nwatch probe hyprland '>=0.55.0'
+✓ hyprland 0.57.2 satisfies >=0.55.0
+  nixos-unstable @ 23bf3288d87f · x86_64-linux
+```
+
+By default, `probe` checks `nixos-unstable` for your local Nix system.
+Omit the version to check for the package alone.
+
+```sh
+nwatch probe hello
+nwatch probe --branch master --system aarch64-linux python3Packages.requests
+```
+
+Minimum versions use [Nix version ordering](https://nix.dev/manual/nix/stable/language/builtins.html#builtins-compareVersions).
+
+Exit codes: `0` match, `1` missing or too old, `2` error.
 
 ## Development
 
-With Nix and [direnv](https://direnv.net/) enabled in your shell, run
-`direnv allow` once from the repository root. Go loads automatically
-whenever you enter the checkout.
-
-Build the CLI as `./nwatch`:
+With Nix flakes and [direnv](https://direnv.net/) enabled:
 
 ```sh
+direnv allow
 go build .
+go test ./...
+./nwatch probe hello
 ```
