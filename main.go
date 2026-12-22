@@ -13,6 +13,7 @@ import (
 const usage = `Usage: nwatch probe [--branch BRANCH] [--system SYSTEM] PACKAGE ['>=VERSION']
        nwatch add   [--branch BRANCH] [--system SYSTEM] PACKAGE ['>=VERSION']
        nwatch list
+       nwatch check [ID]
        nwatch rm ID`
 
 const (
@@ -47,15 +48,22 @@ func run(args []string, resolve func(string) (string, error)) int {
 		}
 		list.print(os.Stdout)
 		return 0
-	case "rm":
+	case "check", "rm":
+		if args[0] == "check" && len(args) == 1 {
+			return checkWatches(0, resolve)
+		}
 		if len(args) != 2 {
-			return fail("usage: nwatch rm ID")
+			line(os.Stderr, red, usage)
+			return 2
 		}
 		id, err := strconv.Atoi(args[1])
 		if err != nil || id < 1 {
 			return fail("expected a positive watch ID")
 		}
-		return removeWatch(id)
+		if args[0] == "rm" {
+			return removeWatch(id)
+		}
+		return checkWatches(id, resolve)
 	case "probe", "add":
 		return runTarget(args, resolve)
 	default:
@@ -102,12 +110,17 @@ func runTarget(args []string, resolve func(string) (string, error)) int {
 }
 
 func (t target) show(r result) int {
+	code := t.showVerdict(r)
+	line(os.Stdout, dim, fmt.Sprintf("  %s @ %.12s · %s", t.Branch, r.Revision, r.System))
+	return code
+}
+
+func (t target) showVerdict(r result) int {
 	style, code := green, 0
 	if !r.Match {
 		style, code = yellow, 1
 	}
 	line(os.Stdout, style, r.verdict(t.Package, t.Minimum))
-	line(os.Stdout, dim, fmt.Sprintf("  %s @ %.12s · %s", t.Branch, r.Revision, r.System))
 	return code
 }
 

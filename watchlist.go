@@ -21,7 +21,9 @@ type watch struct {
 	Checked  time.Time `json:"checked"`
 	Revision string    `json:"revision,omitempty"`
 	Version  string    `json:"version,omitempty"`
+	Match    bool      `json:"match,omitempty"`
 	Error    string    `json:"error,omitempty"`
+	LastGood time.Time `json:"lastGood,omitzero"`
 }
 
 type watchlist struct {
@@ -129,6 +131,8 @@ func (l watchlist) print(out io.Writer) {
 		available := w.Version
 		if w.Error != "" {
 			available = "error"
+		} else if w.Match {
+			available = strings.TrimSpace("✓ " + w.Version)
 		} else if available == "" {
 			available = "not found"
 		}
@@ -138,7 +142,11 @@ func (l watchlist) print(out io.Writer) {
 	table.Flush()
 	for _, w := range l.Watches {
 		if w.Error != "" {
-			fmt.Fprintf(out, "#%d: %s\n", w.ID, w.Error)
+			fmt.Fprintf(out, "#%d: %s", w.ID, w.Error)
+			if !w.LastGood.IsZero() {
+				fmt.Fprintf(out, " (last success: %s)", age(time.Since(w.LastGood)))
+			}
+			fmt.Fprintln(out)
 		}
 	}
 }

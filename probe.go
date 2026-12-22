@@ -63,9 +63,25 @@ func (t target) probe(resolve func(string) (string, error)) (result, error) {
 	if err != nil {
 		return result{}, fmt.Errorf("cannot resolve %s: %w", t.Branch, err)
 	}
+	results, err := evaluate(rev, t.System, []target{t})
+	if err != nil {
+		return result{}, err
+	}
+	r := results[0]
+	if r.Invalid != "" {
+		return r, fmt.Errorf("%s: %s", t.Package, r.Invalid)
+	}
+	return r, nil
+}
+
+func evaluate(rev, system string, targets []target) ([]result, error) {
+	input, err := json.Marshal(targets)
+	if err != nil {
+		return nil, err
+	}
 	cmd := exec.Command("nix", "eval", "--json", "--log-format", "internal-json", "--no-allow-import-from-derivation",
-		"--file", "-", "result", "--argstr", "rev", rev, "--argstr", "system", t.System,
-		"--argstr", "attr", t.Package, "--argstr", "minimum", t.Minimum)
+		"--file", "-", "result", "--argstr", "rev", rev, "--argstr", "system", system,
+		"--argstr", "targets", string(input))
 	cmd.Stdin = strings.NewReader(expression)
 	// --file enables impure evaluation. Don't inherit local nixpkgs policy.
 	for _, env := range os.Environ() {
@@ -75,25 +91,28 @@ func (t target) probe(resolve func(string) (string, error)) (result, error) {
 	}
 	if info, err := os.Stderr.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
 		timer := time.AfterFunc(5*time.Second, func() {
-			line(os.Stderr, dim, fmt.Sprintf("Checking %s at nixpkgs %.12s…", t.Package, rev))
+			line(os.Stderr, dim, fmt.Sprintf("Evaluating nixpkgs %.12s…", rev))
 		})
 		defer timer.Stop()
 	}
 	data, err := cmd.Output()
 	if err != nil {
 		if exit, ok := err.(*exec.ExitError); ok {
-			return result{}, nixError(exit.Stderr)
+			return nil, nixError(exit.Stderr)
 		}
-		return result{}, err
+		return nil, err
 	}
-	r := result{Revision: rev}
-	if err := json.Unmarshal(data, &r); err != nil {
-		return result{}, err
+	var results []result
+	if err := json.Unmarshal(data, &results); err != nil {
+		return nil, err
 	}
-	if r.Invalid != "" {
-		return r, errors.New(r.Invalid)
+	if len(results) != len(targets) {
+		return nil, fmt.Errorf("Nix returned %d results for %d targets", len(results), len(targets))
 	}
-	return r, nil
+	for i := range results {
+		results[i].Revision = rev
+	}
+	return results, nil
 }
 
 // raw_msg contains the cause without Nix's evaluation trace.

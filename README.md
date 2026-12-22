@@ -31,6 +31,9 @@ $ nwatch add hyprland '>=0.58.0'
 $ nwatch list
 ID  Package   Target    Available  Last checked  Branch          System
 1   hyprland  >=0.58.0  0.57.2     12 min ago    nixos-unstable  x86_64-linux
+$ nwatch check
+✗ hyprland 0.57.2 available, need >=0.58.0
+  nixos-unstable @ 23bf3288d87f · x86_64-linux
 $ nwatch rm 1
 ✓ Removed hyprland >=0.58.0
 ```
@@ -38,6 +41,13 @@ $ nwatch rm 1
 `add` takes the same arguments as `probe`. It checks once and saves only
 pending targets. Adding the same target again returns its existing ID.
 If the lookup fails temporarily, `add` saves the watch with the error and exits 2.
+
+`check` refreshes all watches. Use `check 1` for a single watch.
+If a branch hasn't moved, only failed lookups need another Nix evaluation.
+Matches stay on the list until you remove them.
+
+`check` exits 0 even if you're still waiting. If a lookup fails, it finishes
+the other checks and exits 2.
 
 `list` reads the last results offline. Watches live in
 `$XDG_STATE_HOME/nwatch/watches.json` (default: `~/.local/state/nwatch/watches.json`).
