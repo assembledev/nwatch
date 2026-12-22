@@ -1,0 +1,6 @@
+[Unit]
+Description=Check watched packages in nixpkgs
+
+[Service]
+Type=oneshot
+ExecStart=nwatch check

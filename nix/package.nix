@@ -17,6 +17,10 @@ buildGoModule {
   nativeBuildInputs = [ makeWrapper ];
   postInstall = ''
     wrapProgram "$out/bin/nwatch" --prefix PATH : ${nix}/bin:${libnotify}/bin
+
+    install -Dm644 systemd/nwatch.{service,timer} -t "$out/lib/systemd/user"
+    substituteInPlace "$out/lib/systemd/user/nwatch.service" \
+      --replace-fail "ExecStart=nwatch" "ExecStart=$out/bin/nwatch"
   '';
 
   meta = {

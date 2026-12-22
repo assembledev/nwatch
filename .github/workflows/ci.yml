@@ -26,5 +26,8 @@ jobs:
           go vet ./...
           go test ./...
 
-      - name: Build Nix package
-        run: nix build --no-link --no-update-lock-file
+      - name: Build package and verify systemd units
+        run: |
+          pkg=$(nix build --no-link --no-update-lock-file --print-out-paths)
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP"
+          systemd-analyze --user verify "$pkg"/share/systemd/user/nwatch.{service,timer}

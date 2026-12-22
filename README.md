@@ -4,7 +4,8 @@ Get a desktop notification when a package or version reaches your nixpkgs branch
 
 ## Install
 
-On Linux with Nix flakes enabled:
+On Linux with Nix flakes enabled, [configure NixOS or Home Manager](#automatic-checks)
+or add nwatch to your profile:
 
 ```sh
 nix profile add github:assembledev/nwatch
@@ -15,6 +16,8 @@ To try it without installing:
 ```sh
 nix run github:assembledev/nwatch -- probe hello
 ```
+
+For alerts, [enable automatic checks](#automatic-checks) or run `nwatch check` yourself.
 
 ## Probe once
 
@@ -84,6 +87,64 @@ fails, it finishes the other checks and exits 2.
 
 `list` reads the last results offline. Watches live in
 `$XDG_STATE_HOME/nwatch/watches.json` (default: `~/.local/state/nwatch/watches.json`).
+
+## Automatic checks
+
+The optional systemd user timer runs `nwatch check` hourly. If you miss a
+check while logged out, it catches up once when your user manager starts.
+Use one of the setups below.
+
+For NixOS or Home Manager, add `inputs.nwatch.url = "github:assembledev/nwatch";`
+to your flake. With `inputs` in scope, bind the package in your module's
+`let` block:
+
+```nix
+nwatch = inputs.nwatch.packages.${pkgs.stdenv.hostPlatform.system}.default;
+```
+
+### NixOS
+
+Replace `alice` with your username.
+
+```nix
+environment.systemPackages = [ nwatch ];
+systemd.packages = [ nwatch ];
+systemd.user.timers.nwatch = {
+  wantedBy = [ "timers.target" ];
+  unitConfig.ConditionUser = "alice";
+};
+```
+
+For checks every 15 minutes, add `timerConfig.OnCalendar = [ "" "*:0/15" ];`
+inside the timer. The empty string clears the hourly schedule.
+
+### Home Manager
+
+Set `Timer.OnCalendar` to your preferred schedule.
+
+```nix
+home.packages = [ nwatch ];
+systemd.user.packages = [ nwatch ];
+systemd.user.timers.nwatch = {
+  Timer.OnCalendar = "hourly";
+  Timer.Persistent = true;
+  Install.WantedBy = [ "timers.target" ];
+};
+```
+
+### Nix profile
+
+After installing with `nix profile add`:
+
+```sh
+systemctl --user enable --now nwatch.timer
+```
+
+If systemd can't find the units, link them from your profile first:
+
+```sh
+systemctl --user link ~/.nix-profile/share/systemd/user/nwatch.{service,timer}
+```
 
 ## Development
 

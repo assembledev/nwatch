@@ -1,0 +1,9 @@
+[Unit]
+Description=Schedule nixpkgs package checks
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
