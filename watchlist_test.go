@@ -10,6 +10,7 @@ import (
 )
 
 func TestWatchlist(t *testing.T) {
+	alerts := recordNotifications(t)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	rev := pinnedRevision(t)
 	resolve := func(string) (string, error) { return rev, nil }
@@ -57,6 +58,9 @@ func TestWatchlist(t *testing.T) {
 	}
 	if run([]string{"rm", "1"}, mustBeOffline) != 2 {
 		t.Fatal("unknown ID accepted")
+	}
+	if alerts() != "" {
+		t.Fatal("watchlist edits should not send notifications")
 	}
 }
 

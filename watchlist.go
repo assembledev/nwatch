@@ -18,12 +18,13 @@ import (
 type watch struct {
 	ID int `json:"id"`
 	target
-	Checked  time.Time `json:"checked"`
-	Revision string    `json:"revision,omitempty"`
-	Version  string    `json:"version,omitempty"`
-	Match    bool      `json:"match,omitempty"`
-	Error    string    `json:"error,omitempty"`
-	LastGood time.Time `json:"lastGood,omitzero"`
+	Checked     time.Time `json:"checked"`
+	Revision    string    `json:"revision,omitempty"`
+	Version     string    `json:"version,omitempty"`
+	Match       bool      `json:"match,omitempty"`
+	Error       string    `json:"error,omitempty"`
+	NotifyError string    `json:"notifyError,omitempty"`
+	LastGood    time.Time `json:"lastGood,omitzero"`
 }
 
 type watchlist struct {
@@ -147,6 +148,8 @@ func (l watchlist) print(out io.Writer) {
 				fmt.Fprintf(out, " (last success: %s)", age(time.Since(w.LastGood)))
 			}
 			fmt.Fprintln(out)
+		} else if w.NotifyError != "" {
+			fmt.Fprintf(out, "#%d: %s\n", w.ID, w.NotifyError)
 		}
 	}
 }

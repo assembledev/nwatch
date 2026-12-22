@@ -13,7 +13,10 @@
         in
         {
           default = pkgs.mkShell {
-            packages = [ pkgs.go ];
+            packages = [
+              pkgs.go
+              pkgs.libnotify
+            ];
           };
         }
       );

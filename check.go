@@ -30,20 +30,28 @@ func checkWatches(id int, resolve func(string) (string, error)) int {
 		updates[w] = &watches[i]
 	}
 	refresh(watches, resolve)
-	var saved []watch
+	var checked []watch
 	err = editWatches(func(current *watchlist) error {
-		for i, w := range current.Watches {
+		// Deliver under the lock so overlapping checks can't both send the alert.
+		active := current.Watches[:0]
+		for _, w := range current.Watches {
 			if next, ok := updates[w]; ok {
-				current.Watches[i] = *next
-				saved = append(saved, *next)
+				w = *next
+				delivered := w.deliver()
+				checked = append(checked, w)
+				if delivered {
+					continue
+				}
 			}
+			active = append(active, w)
 		}
+		current.Watches = active
 		return nil
 	})
 	if err != nil {
 		return fail("saving results: %v", err)
 	}
-	return showChecks(saved)
+	return showChecks(checked)
 }
 
 func showChecks(watches []watch) int {
@@ -52,6 +60,9 @@ func showChecks(watches []watch) int {
 		if w.Error != "" {
 			code = fail("#%d %s: %s", w.ID, w.Package, w.Error)
 			continue
+		}
+		if w.NotifyError != "" {
+			code = fail("#%d %s: %s; watch kept", w.ID, w.Package, w.NotifyError)
 		}
 		r := result{
 			Revision: w.Revision, System: w.System, Version: w.Version,

@@ -1,6 +1,6 @@
 # nwatch
 
-Check whether a package or version has reached your nixpkgs branch.
+Get a desktop notification when a package or version reaches your nixpkgs branch.
 
 ## Probe once
 
@@ -38,16 +38,21 @@ $ nwatch rm 1
 ✓ Removed hyprland >=0.58.0
 ```
 
-`add` takes the same arguments as `probe`. It checks once and saves only
-pending targets. Adding the same target again returns its existing ID.
+`add` takes the same arguments as `probe`. If the target already matches,
+it prints the result without creating a watch or sending a notification.
+Adding a target you're already watching returns its existing ID.
 If the lookup fails temporarily, `add` saves the watch with the error and exits 2.
 
-`check` refreshes all watches. Use `check 1` for a single watch.
-If a branch hasn't moved, only failed lookups need another Nix evaluation.
-Matches stay on the list until you remove them.
+Run `nwatch check` to refresh all watches, or `nwatch check 1` for just #1. When a
+target matches, `check` sends a desktop notification with `notify-send`
+(libnotify) and removes the watch once the desktop accepts it.
 
-`check` exits 0 even if you're still waiting. If a lookup fails, it finishes
-the other checks and exits 2.
+If delivery fails, the watch stays active. The next `check` retries only
+if the target still matches. An unchanged branch needs no new Nix
+evaluation unless the previous lookup failed.
+
+`check` exits 0 even if you're still waiting. If a lookup or notification
+fails, it finishes the other checks and exits 2.
 
 `list` reads the last results offline. Watches live in
 `$XDG_STATE_HOME/nwatch/watches.json` (default: `~/.local/state/nwatch/watches.json`).

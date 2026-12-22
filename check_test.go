@@ -50,35 +50,35 @@ func TestPendingBatches(t *testing.T) {
 }
 
 func TestCheck(t *testing.T) {
+	alerts := recordNotifications(t)
 	rev := pinnedRevision(t)
 	resolve := func(string) (string, error) { return rev, nil }
 	seedWatches(t,
 		watch{target: target{"steam", "", "main", "aarch64-linux"}}, // throws on non-x86
 		watch{target: target{"hello", "2.9", "main", "aarch64-linux"}, Revision: "old"},
-		watch{target: target{"hello", "9999", "main", "aarch64-linux"}, Revision: "old", Version: "9999", Match: true},
+		watch{target: target{"hello", "9999", "main", "aarch64-linux"}, Revision: "old", Version: "9999", Match: true, NotifyError: "offline"},
 		watch{target: target{"nwatch-missing-test", "", "main", "aarch64-linux"}},
 	)
 	if run([]string{"check"}, resolve) != 2 {
 		t.Fatal("expected a package error")
 	}
 	l, err := loadWatches()
-	if err != nil || len(l.Watches) != 4 {
+	if err != nil || len(l.Watches) != 3 {
 		t.Fatalf("load: %+v, %v", l, err)
 	}
 	w := l.Watches
-	if w[0].Error == "" || !w[1].Match || w[1].Revision != rev || w[1].Version == "" {
-		t.Fatalf("one failure should not hide a match: %+v", w)
+	if w[0].Error == "" || w[1].ID != 3 || w[1].Revision != rev || w[1].Version == "" {
+		t.Fatalf("expected the failed watch and the two pending watches: %+v", w)
 	}
-	if w[2].Match || w[2].Version != w[1].Version {
-		t.Fatalf("stale match after rollback: %+v", w[2])
+	if w[1].Match || w[1].NotifyError != "" {
+		t.Fatalf("stale delivery after rollback: %+v", w[1])
 	}
-	if w[3].Revision != rev || w[3].Version != "" || w[3].Match {
-		t.Fatalf("missing package: %+v", w[3])
+	if w[2].Revision != rev || w[2].Version != "" || w[2].Match {
+		t.Fatalf("missing package: %+v", w[2])
 	}
-	var out strings.Builder
-	l.print(&out)
-	if !strings.Contains(out.String(), "✓ "+w[1].Version) || !strings.Contains(out.String(), "not found") {
-		t.Fatal(out.String())
+	want := "--app-name=nwatch\n--\nhello " + w[1].Version + " reached main\nWanted ≥2.9 · aarch64-linux · nixpkgs at " + rev[:12] + "\n"
+	if got := alerts(); got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 
 	t.Setenv("PATH", "") // A successful check at the same revision needs no Nix.
@@ -86,12 +86,13 @@ func TestCheck(t *testing.T) {
 		t.Fatal("waiting should exit 0")
 	}
 	after, err := loadWatches()
-	if err != nil || after.Watches[0] != w[0] || after.Watches[1] != w[1] || !after.Watches[2].Checked.After(w[2].Checked) {
+	if err != nil || after.Watches[0] != w[0] || !after.Watches[1].Checked.After(w[1].Checked) || after.Watches[2] != w[2] {
 		t.Fatalf("check by ID touched the wrong watches: %+v, %v", after, err)
 	}
 }
 
 func TestRetryUnchangedRevision(t *testing.T) {
+	alerts := recordNotifications(t)
 	rev := pinnedRevision(t)
 	then := time.Now().UTC().Add(-time.Hour)
 	seedWatches(t, watch{
@@ -117,8 +118,11 @@ func TestRetryUnchangedRevision(t *testing.T) {
 		t.Fatal("retry failed")
 	}
 	l, err = loadWatches()
-	if err != nil || !l.Watches[0].Match || l.Watches[0].Version == "old" || l.Watches[0].Error != "" || !l.Watches[0].LastGood.IsZero() {
-		t.Fatalf("stale result after retry: %+v, %v", l, err)
+	if err != nil || len(l.Watches) != 0 {
+		t.Fatalf("expected the watch to retire: %+v, %v", l, err)
+	}
+	if got := alerts(); strings.Count(got, " reached one") != 1 || strings.Contains(got, "old") {
+		t.Fatalf("stale result after retry: %q", got)
 	}
 }
 
@@ -132,7 +136,8 @@ func TestCheckEmptyAndInvalid(t *testing.T) {
 }
 
 func TestCheckPreservesEdits(t *testing.T) {
-	seedWatches(t, watch{target: target{Package: "hello", Branch: "one"}, Revision: "abc"})
+	alerts := recordNotifications(t)
+	seedWatches(t, watch{target: target{Package: "hello", Branch: "one"}, Revision: "abc", Match: true})
 	if run([]string{"check"}, func(string) (string, error) {
 		if err := editWatches(func(l *watchlist) error {
 			l.LastID = 2
@@ -148,5 +153,8 @@ func TestCheckPreservesEdits(t *testing.T) {
 	l, err := loadWatches()
 	if err != nil || len(l.Watches) != 1 || l.Watches[0].ID != 2 || !l.Watches[0].Checked.IsZero() {
 		t.Fatalf("concurrent edit lost: %+v, %v", l, err)
+	}
+	if alerts() != "" {
+		t.Fatal("sent a notification for a removed watch")
 	}
 }
