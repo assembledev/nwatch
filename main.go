@@ -16,13 +16,6 @@ const usage = `Usage: nwatch probe [--branch BRANCH] [--system SYSTEM] PACKAGE [
        nwatch check [ID]
        nwatch rm ID`
 
-const (
-	green  = "\x1b[32m"
-	yellow = "\x1b[33m"
-	red    = "\x1b[31m"
-	dim    = "\x1b[2m"
-)
-
 var (
 	attributePath  = regexp.MustCompile(`^[a-zA-Z0-9_+@'-]+(\.[a-zA-Z0-9_+@'-]+)*$`)
 	minimumVersion = regexp.MustCompile(`^>=[a-zA-Z0-9][a-zA-Z0-9._+~-]*$`)
@@ -106,47 +99,10 @@ func runTarget(args []string, resolve func(string) (string, error)) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	return t.show(r)
-}
-
-func (t target) show(r result) int {
-	code := t.showVerdict(r)
-	line(os.Stdout, dim, fmt.Sprintf("  %s @ %.12s · %s", t.Branch, r.Revision, r.System))
-	return code
-}
-
-func (t target) showVerdict(r result) int {
-	style, code := green, 0
-	if !r.Match {
-		style, code = yellow, 1
-	}
-	line(os.Stdout, style, r.verdict(t.Package, t.Minimum))
-	return code
-}
-
-func (r result) verdict(attr, minimum string) string {
-	if !r.Found {
-		return "✗ " + attr + " not found"
-	}
-	pkg := strings.TrimSpace(attr + " " + r.Version)
-	if minimum == "" {
-		return "✓ " + pkg + " available"
-	}
-	if r.Match {
-		return "✓ " + pkg + " satisfies >=" + minimum
-	}
-	return "✗ " + pkg + " available, need >=" + minimum
+	return t.show(r, false)
 }
 
 func fail(format string, args ...any) int {
 	line(os.Stderr, red, "nwatch: "+fmt.Sprintf(format, args...))
 	return 2
-}
-
-func line(out *os.File, style, text string) {
-	info, err := out.Stat()
-	if err == nil && info.Mode()&os.ModeCharDevice != 0 && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" {
-		text = style + text + "\x1b[0m"
-	}
-	fmt.Fprintln(out, text)
 }

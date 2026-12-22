@@ -6,8 +6,8 @@ Get a desktop notification when a package or version reaches your nixpkgs branch
 
 ```console
 $ nwatch probe hyprland '>=0.55.0'
-✓ hyprland 0.57.2 satisfies >=0.55.0
-  nixos-unstable @ 23bf3288d87f · x86_64-linux
+hyprland: 0.57.2 satisfies >=0.55.0
+nixos-unstable@23bf3288d87f (x86_64-linux)
 ```
 
 `probe` checks both free and unfree packages. It defaults to
@@ -27,15 +27,22 @@ Probe exit codes: `0` match, `1` missing or too old, `2` error.
 
 ```console
 $ nwatch add hyprland '>=0.58.0'
-✓ Watching hyprland >=0.58.0 (#1)
+#1  hyprland: 0.57.2   watching for >=0.58.0
+    nixos-unstable (x86_64-linux)
+$ nwatch add edgepad
+#2  edgepad: watch added
+    nixos-unstable (x86_64-linux)
 $ nwatch list
-ID  Package   Target    Available  Last checked  Branch          System
-1   hyprland  >=0.58.0  0.57.2     12 min ago    nixos-unstable  x86_64-linux
+    PACKAGE    WANTED     ON BRANCH   CHECKED
+#1  hyprland   >=0.58.0   0.57.2      12m ago
+#2  edgepad    any        not found   12m ago
+    nixos-unstable (x86_64-linux)
 $ nwatch check
-✗ hyprland 0.57.2 available, need >=0.58.0
-  nixos-unstable @ 23bf3288d87f · x86_64-linux
-$ nwatch rm 1
-✓ Removed hyprland >=0.58.0
+#1  hyprland:  0.57.2 → 0.58.1   notified
+#2  edgepad:   not found
+    nixos-unstable@74c871c5e93a (x86_64-linux)
+$ nwatch rm 2
+#2  edgepad: watch removed
 ```
 
 `add` takes the same arguments as `probe`. If the target already matches,
@@ -43,9 +50,16 @@ it prints the result without creating a watch or sending a notification.
 Adding a target you're already watching returns its existing ID.
 If the lookup fails temporarily, `add` saves the watch with the error and exits 2.
 
-Run `nwatch check` to refresh all watches, or `nwatch check 1` for just #1. When a
-target matches, `check` sends a desktop notification with `notify-send`
-(libnotify) and removes the watch once the desktop accepts it.
+Run `nwatch check` to refresh all watches, or `nwatch check 1` for just #1.
+An arrow compares the last two versions seen on the branch. A package
+appearing for the first time shows up as `new`.
+
+When a target matches, `check` sends a desktop notification with
+`notify-send` (libnotify) and removes the watch once the desktop accepts it.
+
+> **hyprland on nixos-unstable**\
+> 0.57.2 → 0.58.1  (wanted >=0.58.0)\
+> x86_64-linux at `74c871c5e93a`
 
 If delivery fails, the watch stays active. The next `check` retries only
 if the target still matches. An unchanged branch needs no new Nix

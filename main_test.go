@@ -14,13 +14,13 @@ func TestVerdict(t *testing.T) {
 		minimum string
 		want    string
 	}{
-		{result{}, "", "✗ hello not found"},
-		{result{Found: true, Match: true}, "", "✓ hello available"},
-		{result{Found: true, Match: true, Version: "2.12"}, "", "✓ hello 2.12 available"},
-		{result{Found: true, Match: true, Version: "2.12"}, "2.12", "✓ hello 2.12 satisfies >=2.12"},
-		{result{Found: true, Version: "2.12"}, "2.13", "✗ hello 2.12 available, need >=2.13"},
+		{result{}, "", "hello: not found"},
+		{result{Found: true, Match: true}, "", "hello: available"},
+		{result{Found: true, Match: true, Version: "2.12"}, "", "hello: 2.12 available"},
+		{result{Found: true, Match: true, Version: "2.12"}, "2.12", "hello: 2.12 satisfies >=2.12"},
+		{result{Found: true, Version: "2.12"}, "2.13", "hello: 2.12   need >=2.13"},
 	} {
-		if got := tc.result.verdict("hello", tc.minimum); got != tc.want {
+		if got := style(false).verdict(target{Package: "hello", Minimum: tc.minimum}, tc.result, false); got != tc.want {
 			t.Errorf("got %q, want %q", got, tc.want)
 		}
 	}

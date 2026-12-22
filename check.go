@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"time"
 )
@@ -42,6 +43,10 @@ func checkWatches(id int, resolve func(string) (string, error)) int {
 				if delivered {
 					continue
 				}
+				// Only a pending alert needs its original diff on the next run.
+				if !w.Match {
+					w.Previous = ""
+				}
 			}
 			active = append(active, w)
 		}
@@ -51,34 +56,7 @@ func checkWatches(id int, resolve func(string) (string, error)) int {
 	if err != nil {
 		return fail("saving results: %v", err)
 	}
-	return showChecks(checked)
-}
-
-func showChecks(watches []watch) int {
-	code := 0
-	for i, w := range watches {
-		if w.Error != "" {
-			code = fail("#%d %s: %s", w.ID, w.Package, w.Error)
-			continue
-		}
-		if w.NotifyError != "" {
-			code = fail("#%d %s: %s; watch kept", w.ID, w.Package, w.NotifyError)
-		}
-		r := result{
-			Revision: w.Revision, System: w.System, Version: w.Version,
-			Found: w.Match || w.Version != "", Match: w.Match,
-		}
-		// Share a single revision line across consecutive results.
-		if i+1 < len(watches) {
-			next := watches[i+1]
-			if next.Branch == w.Branch && next.System == w.System && next.Error == "" {
-				w.showVerdict(r)
-				continue
-			}
-		}
-		w.show(r)
-	}
-	return code
+	return showChecks(os.Stdout, os.Stderr, checked)
 }
 
 type batch struct{ rev, system string }
@@ -121,6 +99,9 @@ func refresh(watches []watch, resolve func(string) (string, error)) {
 				w.failed(results[i].Invalid)
 			default:
 				r := results[i]
+				if r.Version != w.Version {
+					w.Previous = w.Version
+				}
 				w.Revision, w.Version, w.Match = r.Revision, r.Version, r.Match
 				w.Checked, w.Error, w.LastGood = time.Now().UTC(), "", time.Time{}
 			}

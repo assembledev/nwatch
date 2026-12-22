@@ -53,7 +53,7 @@ func TestWatchlist(t *testing.T) {
 	}
 	var out strings.Builder
 	l.print(&out)
-	if !strings.Contains(out.String(), "not found") || !strings.Contains(out.String(), "Last checked") {
+	if !strings.Contains(out.String(), "not found") || !strings.Contains(out.String(), "CHECKED") {
 		t.Fatal(out.String())
 	}
 	if run([]string{"rm", "1"}, mustBeOffline) != 2 {
@@ -81,7 +81,7 @@ func TestUnavailableBranch(t *testing.T) {
 	l.Watches[0].Checked = time.Now().Add(-12 * time.Minute)
 	var out strings.Builder
 	l.print(&out)
-	if !strings.Contains(out.String(), "12 min ago") || !strings.Contains(out.String(), "offline") || strings.Contains(out.String(), "not found") {
+	if !strings.Contains(out.String(), "12m ago") || !strings.Contains(out.String(), "offline") || strings.Contains(out.String(), "not found") {
 		t.Fatal(out.String())
 	}
 }

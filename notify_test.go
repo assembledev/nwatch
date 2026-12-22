@@ -31,13 +31,13 @@ exit "$NOTIFY_STATUS"
 }
 
 func TestDeliveryRetry(t *testing.T) {
-	t.Setenv("PATH", "") // Delivery can retry without re-evaluating the package.
+	rev := pinnedRevision(t)
 	alerts := recordNotifications(t)
 	seedWatches(t, watch{
-		target:   target{"hello", "2.4", "main", "x86_64-linux"},
-		Revision: "abc", Version: "2.5", Match: true,
+		target:   target{"hello", "2.9", "main", "x86_64-linux"},
+		Revision: "old", Version: "2.8",
 	})
-	resolve := func(string) (string, error) { return "abc", nil }
+	resolve := func(string) (string, error) { return rev, nil }
 	t.Setenv("NOTIFY_STATUS", "1")
 	if run([]string{"check"}, resolve) != 2 {
 		t.Fatal("expected a delivery error")
@@ -48,16 +48,23 @@ func TestDeliveryRetry(t *testing.T) {
 	}
 	var out strings.Builder
 	l.print(&out)
-	if !strings.Contains(out.String(), "✓ 2.5") || !strings.Contains(out.String(), "notification failed") {
+	if !strings.Contains(out.String(), "alert pending") || !strings.Contains(out.String(), l.Watches[0].Version) {
 		t.Fatal(out.String())
 	}
 
+	first := alerts()
+	if !strings.Contains(first, "2.8 → "+l.Watches[0].Version+"  (wanted >=2.9)") {
+		t.Fatalf("expected a real version transition, got %q", first)
+	}
+	// Keep notify-send but make Nix unavailable on the retry.
+	bin, _, _ := strings.Cut(os.Getenv("PATH"), ":")
+	t.Setenv("PATH", bin)
 	t.Setenv("NOTIFY_STATUS", "0")
 	if run([]string{"check", "1"}, resolve) != 0 || run([]string{"check"}, nil) != 0 {
 		t.Fatal("expected a successful retry and an idle check")
 	}
 	l, err = loadWatches()
-	if err != nil || l.LastID != 1 || len(l.Watches) != 0 || strings.Count(alerts(), "hello 2.5") != 2 {
+	if err != nil || l.LastID != 1 || len(l.Watches) != 0 || alerts() != first+first {
 		t.Fatalf("unexpected state after retry: %+v, %v, %q", l, err, alerts())
 	}
 }
@@ -72,7 +79,7 @@ func TestOverlappingChecks(t *testing.T) {
 		}
 		return "abc", nil
 	})
-	if code != 0 || strings.Count(alerts(), "hello reached main") != 1 {
+	if code != 0 || strings.Count(alerts(), "hello on main") != 1 {
 		t.Fatalf("expected one delivery, got %q", alerts())
 	}
 }

@@ -4,14 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
-	"text/tabwriter"
 	"time"
 )
 
@@ -21,6 +19,7 @@ type watch struct {
 	Checked     time.Time `json:"checked"`
 	Revision    string    `json:"revision,omitempty"`
 	Version     string    `json:"version,omitempty"`
+	Previous    string    `json:"previous,omitempty"`
 	Match       bool      `json:"match,omitempty"`
 	Error       string    `json:"error,omitempty"`
 	NotifyError string    `json:"notifyError,omitempty"`
@@ -33,13 +32,6 @@ type watchlist struct {
 }
 
 const watchFile = "watches.json"
-
-func (t target) String() string {
-	if t.Minimum == "" {
-		return t.Package
-	}
-	return t.Package + " >=" + t.Minimum
-}
 
 func (l watchlist) find(t target) int {
 	for _, w := range l.Watches {
@@ -63,7 +55,7 @@ func addWatch(t target, resolve func(string) (string, error)) int {
 		return fail("%v", err)
 	}
 	if id := list.find(t); id != 0 {
-		line(os.Stdout, green, fmt.Sprintf("✓ Already watching %s (#%d)", t, id))
+		watchLine(os.Stdout, id, t.Package, "already watching")
 		return 0
 	}
 
@@ -72,16 +64,18 @@ func addWatch(t target, resolve func(string) (string, error)) int {
 		return fail("%v; watch not saved", probeErr)
 	}
 	if r.Match {
-		return t.show(r)
+		return t.show(r, true)
 	}
 	w := watch{target: t, Checked: time.Now().UTC(), Revision: r.Revision, Version: r.Version}
 	if probeErr != nil {
 		w.Error = probeErr.Error()
 	}
+	var added bool
 	err = editWatches(func(l *watchlist) error {
 		// Another add may have finished during the probe.
 		w.ID = l.find(t)
 		if w.ID == 0 {
+			added = true
 			l.LastID++
 			w.ID = l.LastID
 			l.Watches = append(l.Watches, w)
@@ -91,19 +85,24 @@ func addWatch(t target, resolve func(string) (string, error)) int {
 	if err != nil {
 		return fail("watch not saved: %v", err)
 	}
-	if probeErr != nil {
-		return fail("saved watch #%d; %v", w.ID, probeErr)
+	if !added {
+		watchLine(os.Stdout, w.ID, t.Package, "already watching")
+		return 0
 	}
-	line(os.Stdout, green, fmt.Sprintf("✓ Watching %s (#%d)", t, w.ID))
+	if probeErr != nil {
+		watchLine(os.Stderr, w.ID, t.Package, colors(os.Stderr).text(red, w.Error)+"; watch added")
+		return 2
+	}
+	w.showAdded(os.Stdout)
 	return 0
 }
 
 func removeWatch(id int) int {
-	var removed target
+	var removed string
 	err := editWatches(func(l *watchlist) error {
 		for i, w := range l.Watches {
 			if w.ID == id {
-				removed = w.target
+				removed = w.Package
 				l.Watches = slices.Delete(l.Watches, i, i+1)
 				return nil
 			}
@@ -113,53 +112,16 @@ func removeWatch(id int) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	line(os.Stdout, green, "✓ Removed "+removed.String())
+	watchLine(os.Stdout, id, removed, "watch removed")
 	return 0
-}
-
-func (l watchlist) print(out io.Writer) {
-	if len(l.Watches) == 0 {
-		fmt.Fprintln(out, "No watches.")
-		return
-	}
-	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "ID\tPackage\tTarget\tAvailable\tLast checked\tBranch\tSystem")
-	for _, w := range l.Watches {
-		goal := "any"
-		if w.Minimum != "" {
-			goal = ">=" + w.Minimum
-		}
-		available := w.Version
-		if w.Error != "" {
-			available = "error"
-		} else if w.Match {
-			available = strings.TrimSpace("✓ " + w.Version)
-		} else if available == "" {
-			available = "not found"
-		}
-		fmt.Fprintf(table, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			w.ID, w.Package, goal, available, age(time.Since(w.Checked)), w.Branch, w.System)
-	}
-	table.Flush()
-	for _, w := range l.Watches {
-		if w.Error != "" {
-			fmt.Fprintf(out, "#%d: %s", w.ID, w.Error)
-			if !w.LastGood.IsZero() {
-				fmt.Fprintf(out, " (last success: %s)", age(time.Since(w.LastGood)))
-			}
-			fmt.Fprintln(out)
-		} else if w.NotifyError != "" {
-			fmt.Fprintf(out, "#%d: %s\n", w.ID, w.NotifyError)
-		}
-	}
 }
 
 func age(d time.Duration) string {
 	switch {
 	case d < time.Minute:
-		return "just now"
+		return "now"
 	case d < time.Hour:
-		return fmt.Sprintf("%d min ago", d/time.Minute)
+		return fmt.Sprintf("%dm ago", d/time.Minute)
 	case d < 24*time.Hour:
 		return fmt.Sprintf("%dh ago", d/time.Hour)
 	default:

@@ -70,13 +70,13 @@ func TestCheck(t *testing.T) {
 	if w[0].Error == "" || w[1].ID != 3 || w[1].Revision != rev || w[1].Version == "" {
 		t.Fatalf("expected the failed watch and the two pending watches: %+v", w)
 	}
-	if w[1].Match || w[1].NotifyError != "" {
+	if w[1].Match || w[1].NotifyError != "" || w[1].Previous != "" {
 		t.Fatalf("stale delivery after rollback: %+v", w[1])
 	}
 	if w[2].Revision != rev || w[2].Version != "" || w[2].Match {
 		t.Fatalf("missing package: %+v", w[2])
 	}
-	want := "--app-name=nwatch\n--\nhello " + w[1].Version + " reached main\nWanted ≥2.9 · aarch64-linux · nixpkgs at " + rev[:12] + "\n"
+	want := "--app-name=nwatch\n--\nhello on main\nFirst seen at " + w[1].Version + "  (wanted >=2.9)\naarch64-linux at " + rev[:12] + "\n"
 	if got := alerts(); got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -111,7 +111,7 @@ func TestRetryUnchangedRevision(t *testing.T) {
 	}
 	var out strings.Builder
 	l.print(&out)
-	if strings.Contains(out.String(), "✓") || !strings.Contains(out.String(), "offline") {
+	if strings.Contains(out.String(), "old") || !strings.Contains(out.String(), "unknown") || !strings.Contains(out.String(), "offline") {
 		t.Fatalf("stale success after failed check: %s", out.String())
 	}
 	if run([]string{"check"}, func(string) (string, error) { return rev, nil }) != 0 {
@@ -121,7 +121,7 @@ func TestRetryUnchangedRevision(t *testing.T) {
 	if err != nil || len(l.Watches) != 0 {
 		t.Fatalf("expected the watch to retire: %+v, %v", l, err)
 	}
-	if got := alerts(); strings.Count(got, " reached one") != 1 || strings.Contains(got, "old") {
+	if got := alerts(); strings.Count(got, "hello on one\nold → ") != 1 || strings.Contains(got, "→ old") {
 		t.Fatalf("stale result after retry: %q", got)
 	}
 }
