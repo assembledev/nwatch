@@ -2,18 +2,7 @@
 
 Find out when a package or version reaches your Nixpkgs branch.
 
-```console
-$ nwatch check
-#1  hyprland:  0.56.2 → 0.57.2   need >=0.58.0
-#2  ghostty:   1.3.1 → 1.4.0     matched
-#3  ripgrep:   15.2.0 → 16.0.0   matched
-    nixos-unstable@23bf3288d87f (x86_64-linux)
-
-$ nwatch list
-    PACKAGE    WANTED     ON BRANCH   CHECKED
-#1  hyprland   >=0.58.0   0.57.2      now
-    nixos-unstable (x86_64-linux)
-```
+![nwatch checks three packages. Ghostty and ripgrep reach their target versions, leaving only Hyprland on the watchlist.](https://github.com/user-attachments/assets/336e867f-f5bb-4769-a751-a0dcdfc81515)
 
 ## Check a package once
 
