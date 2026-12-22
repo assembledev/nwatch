@@ -14,7 +14,7 @@ let
   target = if system == "" then builtins.currentSystem else system;
   pkgs = import source {
     system = target;
-    config = { };
+    config.allowUnfree = true;
     overlays = [ ];
   };
   inherit (pkgs) lib;

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -44,23 +46,45 @@ type result struct {
 }
 
 func evaluate(rev, system, attr, minimum string) (result, error) {
-	cmd := exec.Command("nix", "eval", "--json", "--no-allow-import-from-derivation",
+	cmd := exec.Command("nix", "eval", "--json", "--log-format", "internal-json", "--no-allow-import-from-derivation",
 		"--file", "-", "result", "--argstr", "rev", rev, "--argstr", "system", system,
 		"--argstr", "attr", attr, "--argstr", "minimum", minimum)
 	cmd.Stdin = strings.NewReader(expression)
-	// Let Nix show progress while fetching an uncached revision.
-	cmd.Stderr = os.Stderr
 	// --file enables impure evaluation. Don't inherit local nixpkgs policy.
 	for _, env := range os.Environ() {
 		if !strings.HasPrefix(env, "NIXPKGS_") {
 			cmd.Env = append(cmd.Env, env)
 		}
 	}
+	if info, err := os.Stderr.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+		timer := time.AfterFunc(5*time.Second, func() {
+			line(os.Stderr, dim, fmt.Sprintf("Checking %s at nixpkgs %.12s…", attr, rev))
+		})
+		defer timer.Stop()
+	}
 	data, err := cmd.Output()
 	if err != nil {
-		return result{}, fmt.Errorf("evaluating %s at %s: %w", attr, rev, err)
+		if exit, ok := err.(*exec.ExitError); ok {
+			return result{}, nixError(exit.Stderr)
+		}
+		return result{}, err
 	}
 	var r result
 	err = json.Unmarshal(data, &r)
 	return r, err
+}
+
+// raw_msg contains the cause without Nix's evaluation trace.
+func nixError(stderr []byte) error {
+	for line := range bytes.Lines(stderr) {
+		var msg struct {
+			Level  int
+			Reason string `json:"raw_msg"`
+		}
+		if json.Unmarshal(bytes.TrimPrefix(line, []byte("@nix ")), &msg) == nil && msg.Level == 0 && msg.Reason != "" {
+			reason, _, _ := strings.Cut(msg.Reason, "\n")
+			return errors.New(reason)
+		}
+	}
+	return errors.New("Nix evaluation failed")
 }

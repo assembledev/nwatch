@@ -8,7 +8,8 @@ $ nwatch probe hyprland '>=0.55.0'
   nixos-unstable @ 23bf3288d87f · x86_64-linux
 ```
 
-By default, `probe` checks `nixos-unstable` for your local Nix system.
+`probe` checks both free and unfree packages. It defaults to
+`nixos-unstable` and your local Nix system.
 Omit the version to check for the package alone.
 
 ```sh

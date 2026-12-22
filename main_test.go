@@ -48,6 +48,7 @@ func TestProbe(t *testing.T) {
 		want int
 	}{
 		{"hello", 0},
+		{"--system x86_64-linux vscode >=1", 0},
 		{"hello >=2.9", 0}, // Nix compares numeric components, not strings.
 		{"hello >=9999", 1},
 		{"--system aarch64-linux python3Packages.requests", 0},
@@ -65,6 +66,14 @@ func TestProbe(t *testing.T) {
 				t.Fatalf("exit %d, want %d", code, tc.want)
 			}
 		})
+	}
+}
+
+func TestNixError(t *testing.T) {
+	log := `@nix {"level":1,"raw_msg":"a warning"}
+@nix {"level":0,"msg":"evaluation trace","raw_msg":"package is broken\nadditional details"}`
+	if got := nixError([]byte(log)).Error(); got != "package is broken" {
+		t.Errorf("unexpected diagnostic: %q", got)
 	}
 }
 
