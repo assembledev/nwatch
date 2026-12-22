@@ -2,6 +2,20 @@
 
 Get a desktop notification when a package or version reaches your nixpkgs branch.
 
+## Install
+
+On Linux with Nix flakes enabled:
+
+```sh
+nix profile add github:assembledev/nwatch
+```
+
+To try it without installing:
+
+```sh
+nix run github:assembledev/nwatch -- probe hello
+```
+
 ## Probe once
 
 ```console

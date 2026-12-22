@@ -28,6 +28,9 @@ func TestVerdict(t *testing.T) {
 
 func pinnedRevision(t *testing.T) string {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("requires Nix and access to nixpkgs")
+	}
 	// Use the dev shell's nixpkgs pin instead of a moving GitHub branch.
 	data, err := os.ReadFile("flake.lock")
 	if err != nil {
