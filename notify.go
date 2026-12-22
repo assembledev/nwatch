@@ -2,22 +2,61 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
+type destination string
+
+const (
+	stdout  destination = "stdout"
+	desktop destination = "desktop"
+)
+
+func configuredDestination() (destination, error) {
+	home, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	dirs := os.Getenv("XDG_CONFIG_DIRS")
+	if dirs == "" {
+		dirs = "/etc/xdg"
+	}
+	for _, dir := range append([]string{home}, filepath.SplitList(dirs)...) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		path := filepath.Join(dir, "nwatch", "config.json")
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		var config struct {
+			Destination destination `json:"destination"`
+		}
+		if err := json.Unmarshal(data, &config); err != nil {
+			return "", fmt.Errorf("reading %s: %w", path, err)
+		}
+		if config.Destination != stdout && config.Destination != desktop {
+			return "", fmt.Errorf("%s: destination must be stdout or desktop", path)
+		}
+		return config.Destination, nil
+	}
+	return stdout, nil
+}
+
 const alertFailed = "alert failed"
 
-// A failed delivery leaves the package observation valid for the next check.
-func (w *watch) deliver() bool {
-	w.NotifyError = ""
-	if w.Error != "" || !w.Match {
-		return false
-	}
-
+func (w watch) notifyDesktop() string {
 	title := w.Package + " on " + w.Branch
 	body := "Available"
 	if w.Version != "" {
@@ -38,13 +77,12 @@ func (w *watch) deliver() bool {
 	err := exec.CommandContext(ctx, "notify-send", "--app-name=nwatch", "--", title, body).Run()
 	switch {
 	case err == nil:
-		return true
+		return ""
 	case errors.Is(err, exec.ErrNotFound):
-		w.NotifyError = "notify-send not found (install libnotify)"
+		return "notify-send not found (install libnotify)"
 	case ctx.Err() != nil:
-		w.NotifyError = "desktop notification timed out"
+		return "desktop notification timed out"
 	default:
-		w.NotifyError = alertFailed
+		return alertFailed
 	}
-	return false
 }

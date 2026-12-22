@@ -1,11 +1,28 @@
 # nwatch
 
-Get one desktop notification when a package or version reaches your Nixpkgs branch.
+Find out when a package or version reaches your Nixpkgs branch.
+
+```console
+$ nwatch check
+#1  hyprland:  0.56.2 → 0.57.2   need >=0.58.0
+#2  ghostty:   1.3.1 → 1.4.0     matched
+#3  ripgrep:   15.2.0 → 16.0.0   matched
+    nixos-unstable@23bf3288d87f (x86_64-linux)
+
+$ nwatch list
+    PACKAGE    WANTED     ON BRANCH   CHECKED
+#1  hyprland   >=0.58.0   0.57.2      now
+    nixos-unstable (x86_64-linux)
+```
+
+## Check a package once
 
 On Linux with [Flakes enabled](https://nix.dev/concepts/flakes.html#running-commands), check the Hyprland version without saving a watch:
 
-```sh
-nix run github:assembledev/nwatch -- probe hyprland
+```console
+$ nix run github:assembledev/nwatch -- probe hyprland
+hyprland: 0.57.2 available
+nixos-unstable@23bf3288d87f (x86_64-linux)
 ```
 
 The first check can take several minutes while Nix fetches Nixpkgs.
@@ -36,12 +53,16 @@ Pass `--branch` or `--system` before the package name to override either.
 | `nwatch check 1` | Check only watch `#1`. |
 | `nwatch rm 1` | Cancel watch `#1`. |
 
-nwatch removes the watch once your desktop accepts the notification.
+By default, `check` removes matches after writing the results to stdout.
+For desktop alerts, put `{"destination":"desktop"}` in `~/.config/nwatch/config.json`.
+Manual and scheduled checks then remove a watch only after the desktop accepts the notification.
+After a failure, nwatch retries on the next check if the package still matches.
 
 ## Set up hourly checks
 
 Add `inputs.nwatch.url = "github:assembledev/nwatch";` to your flake.
-Choose one module to install nwatch and enable its systemd user timer.
+Choose one module to enable desktop notifications and the systemd user timer.
+The service requires a notification destination so a journal entry can't clear a watch.
 
 <details>
 <summary>NixOS</summary>
@@ -55,7 +76,14 @@ let
   nwatch = inputs.nwatch.packages.${pkgs.stdenv.hostPlatform.system}.default;
 in
 {
-  environment.systemPackages = [ nwatch ];
+  users.users.alice.packages = [
+    nwatch
+    (pkgs.writeTextDir "etc/xdg/nwatch/config.json" (
+      builtins.toJSON {
+        destination = "desktop";
+      }
+    ))
+  ];
   systemd.packages = [ nwatch ];
   systemd.user.timers.nwatch = {
     wantedBy = [ "timers.target" ];
@@ -83,6 +111,9 @@ let
 in
 {
   home.packages = [ nwatch ];
+  xdg.configFile."nwatch/config.json".text = builtins.toJSON {
+    destination = "desktop";
+  };
   systemd.user.packages = [ nwatch ];
   systemd.user.timers.nwatch = {
     Timer.OnCalendar = "hourly";

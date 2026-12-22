@@ -3,4 +3,5 @@ Description=Check watched packages in nixpkgs
 
 [Service]
 Type=oneshot
+Environment=NWATCH_REQUIRE_NOTIFICATION=1
 ExecStart=nwatch check

@@ -24,6 +24,13 @@ func checkWatches(id int, resolve func(string) (string, error)) int {
 		fmt.Println("No watches.")
 		return 0
 	}
+	dest, err := configuredDestination()
+	if err != nil {
+		return fail("%v", err)
+	}
+	if dest == stdout && os.Getenv("NWATCH_REQUIRE_NOTIFICATION") == "1" {
+		return fail("scheduled checks require a notification destination; set destination to desktop in nwatch/config.json")
+	}
 
 	// Don't hold the file lock during a lookup. Only replace unchanged watches.
 	updates := make(map[watch]*watch)
@@ -32,15 +39,20 @@ func checkWatches(id int, resolve func(string) (string, error)) int {
 	}
 	refresh(watches, resolve)
 	var checked []watch
+	var code int
 	err = editWatches(func(current *watchlist) error {
-		// Deliver under the lock so overlapping checks can't both send the alert.
+		// Only one overlapping check can deliver the same match.
 		active := current.Watches[:0]
 		for _, w := range current.Watches {
 			if next, ok := updates[w]; ok {
 				w = *next
-				delivered := w.deliver()
+				matched := w.Error == "" && w.Match
+				w.NotifyError = ""
+				if matched && dest == desktop {
+					w.NotifyError = w.notifyDesktop()
+				}
 				checked = append(checked, w)
-				if delivered {
+				if matched && w.NotifyError == "" {
 					continue
 				}
 				// Only a pending alert needs its original diff on the next run.
@@ -51,12 +63,22 @@ func checkWatches(id int, resolve func(string) (string, error)) int {
 			active = append(active, w)
 		}
 		current.Watches = active
+		// For stdout the report itself is delivery. Abort the edit on write failure.
+		if dest == stdout {
+			var writeErr error
+			code, writeErr = showChecks(os.Stdout, os.Stderr, checked, "matched")
+			return writeErr
+		}
 		return nil
 	})
-	if err != nil {
-		return fail("saving results: %v", err)
+	// Logging failures must not cause a second desktop notification.
+	if err == nil && dest == desktop {
+		code, err = showChecks(os.Stdout, os.Stderr, checked, "notified")
 	}
-	return showChecks(os.Stdout, os.Stderr, checked)
+	if err != nil {
+		return fail("%v", err)
+	}
+	return code
 }
 
 type batch struct{ rev, system string }

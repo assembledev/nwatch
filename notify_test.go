@@ -7,9 +7,22 @@ import (
 	"testing"
 )
 
+func writeConfig(t *testing.T, dir, config string) {
+	t.Helper()
+	dir = filepath.Join(dir, "nwatch")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func recordNotifications(t *testing.T) func() string {
 	t.Helper()
 	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	writeConfig(t, dir, `{"destination":"desktop"}`)
 	path := filepath.Join(dir, "notify-send")
 	script := `#!/bin/sh
 printf '%s\n' "$@" >> "$0.log"
@@ -27,6 +40,62 @@ exit "$NOTIFY_STATUS"
 			t.Fatal(err)
 		}
 		return string(data)
+	}
+}
+
+func TestStdoutDelivery(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_DIRS", t.TempDir())
+	t.Setenv("NWATCH_REQUIRE_NOTIFICATION", "")
+	t.Setenv("PATH", "") // Neither Nix nor notify-send is needed on a cache hit.
+	seedWatches(t, watch{target: target{Package: "hello"}, Revision: "abc", Match: true})
+	resolve := func(string) (string, error) { return "abc", nil }
+
+	original := os.Stdout
+	defer func() { os.Stdout = original }()
+	closed, err := os.CreateTemp(t.TempDir(), "output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed.Close()
+	os.Stdout = closed
+	if run([]string{"check"}, resolve) != 2 {
+		t.Fatal("expected a write error")
+	}
+	os.Stdout = original
+	if run([]string{"check", "1"}, resolve) != 0 {
+		t.Fatal("failed to retry terminal delivery")
+	}
+	if l, err := loadWatches(); err != nil || len(l.Watches) != 0 {
+		t.Fatalf("watch was not retired: %+v, %v", l, err)
+	}
+}
+
+func TestScheduledDestination(t *testing.T) {
+	alerts := recordNotifications(t)
+	user := t.TempDir()
+	system := os.Getenv("XDG_CONFIG_HOME")
+	t.Setenv("XDG_CONFIG_HOME", user)
+	t.Setenv("XDG_CONFIG_DIRS", t.TempDir())
+	t.Setenv("NWATCH_REQUIRE_NOTIFICATION", "1")
+	seedWatches(t, watch{target: target{Package: "hello"}, Revision: "abc", Match: true})
+	if run([]string{"check"}, nil) != 2 {
+		t.Fatal("unconfigured timer should fail before checking")
+	}
+	t.Setenv("XDG_CONFIG_DIRS", system)
+	writeConfig(t, user, `{"destination":"stdout"}`)
+	if run([]string{"check"}, nil) != 2 {
+		t.Fatal("user stdout setting must override the system desktop setting")
+	}
+	for _, invalid := range []string{`{`, `{}`, `{"destination":"typo"}`} {
+		writeConfig(t, user, invalid)
+		if _, err := configuredDestination(); err == nil {
+			t.Fatalf("invalid configuration accepted: %s", invalid)
+		}
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if run([]string{"check"}, func(string) (string, error) { return "abc", nil }) != 0 || alerts() == "" {
+		t.Fatal("expected delivery via the configured system destination")
 	}
 }
 

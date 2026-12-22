@@ -182,7 +182,7 @@ func (l watchlist) print(out io.Writer) {
 	}
 }
 
-func (w watch) change(s style) (value, note string) {
+func (w watch) change(s style, success string) (value, note string) {
 	if w.Error != "" {
 		return s.text(red, w.Error), ""
 	}
@@ -192,7 +192,7 @@ func (w watch) change(s style) (value, note string) {
 			value = "new " + value
 		}
 		if w.NotifyError == "" {
-			value, note = s.text(green, value), s.text(green, "notified")
+			value, note = s.text(green, value), s.text(green, success)
 		} else {
 			value = s.text(bold, value)
 		}
@@ -205,12 +205,18 @@ func (w watch) change(s style) (value, note string) {
 	return value, note
 }
 
-func showChecks(out, errOut io.Writer, watches []watch) int {
+func showChecks(out, errOut io.Writer, watches []watch, success string) (int, error) {
 	code := 0
+	var writeErr error
+	printLine := func(dest io.Writer, text string) {
+		if writeErr == nil {
+			_, writeErr = fmt.Fprintln(dest, text)
+		}
+	}
 	const longName = 24
 	for i, group := range groups(watches) {
 		if i > 0 {
-			fmt.Fprintln(out)
+			printLine(out, "")
 		}
 		id, name, width := 0, 0, 0
 		rev := ""
@@ -227,7 +233,7 @@ func showChecks(out, errOut io.Writer, watches []watch) int {
 			if w.NotifyError == "" {
 				footer = out
 			}
-			if value, note := w.change(false); note != "" {
+			if value, note := w.change(false, success); note != "" {
 				width = max(width, utf8.RuneCountInString(value))
 			}
 		}
@@ -247,17 +253,20 @@ func showChecks(out, errOut io.Writer, watches []watch) int {
 			default:
 				prefix += strings.Repeat(" ", name-len(w.Package)+2)
 			}
-			value, note := w.change(s)
+			value, note := w.change(s, success)
 			if note != "" {
-				plain, _ := w.change(false)
+				plain, _ := w.change(false, success)
 				value += strings.Repeat(" ", width-utf8.RuneCountInString(plain)+3) + note
 			}
-			fmt.Fprintln(dest, prefix+value)
+			printLine(dest, prefix+value)
 			if w.NotifyError != "" {
-				fmt.Fprintln(dest, indent+s.text(red, w.NotifyError)+": watch kept for retry")
+				printLine(dest, indent+s.text(red, w.NotifyError)+": watch kept for retry")
 			}
 		}
-		line(footer, dim, indent+source(group[0].Branch, rev, group[0].System))
+		printLine(footer, colors(footer).text(dim, indent+source(group[0].Branch, rev, group[0].System)))
 	}
-	return code
+	if writeErr != nil {
+		return 2, fmt.Errorf("writing results: %w", writeErr)
+	}
+	return code, nil
 }
