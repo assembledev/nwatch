@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
 
 permissions:
@@ -16,6 +17,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: Check release version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(nix eval --raw --no-update-lock-file .#default.version)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package version $version"
+            exit 1
+          fi
 
       - name: Check Go
         shell: nix develop --no-update-lock-file --command bash -e {0}
@@ -31,3 +41,22 @@ jobs:
           pkg=$(nix build --no-link --no-update-lock-file --print-out-paths)
           export XDG_RUNTIME_DIR="$RUNNER_TEMP"
           systemd-analyze --user verify "$pkg"/share/systemd/user/nwatch.{service,timer}
+
+  release:
+    if: github.ref_type == 'tag' && !github.event.deleted
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git cat-file -e "$GITHUB_REF^{tag}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-from-tag --title "$GITHUB_REF_NAME"
