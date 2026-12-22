@@ -33,10 +33,10 @@ func configuredDestination() (destination, error) {
 			continue
 		}
 		path := filepath.Join(dir, "nwatch", "config.json")
-		data, err := os.ReadFile(path)
-		if errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
+		data, err := os.ReadFile(path)
 		if err != nil {
 			return "", err
 		}

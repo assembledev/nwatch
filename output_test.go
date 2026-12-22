@@ -35,7 +35,7 @@ func TestNixDiff(t *testing.T) {
 #3  firefox:   154.0             need >=155.0
     nixos-unstable@74c871c5e93a (x86_64-linux)
 `
-	if code, err := showChecks(&out, &out, watches, "matched"); err != nil || code != 0 || out.String() != want {
+	if err := showChecks(&out, &out, watches, "matched"); err != nil || out.String() != want {
 		t.Fatalf("check:\n%s\nwant:\n%s", out.String(), want)
 	}
 }
@@ -54,7 +54,7 @@ func TestCheckFailureOutput(t *testing.T) {
 #3  firefox:   evaluation failed
     nixos-unstable@abc (x86_64-linux)
 `
-	if code, err := showChecks(&out, &out, watches, "notified"); err != nil || code != 2 || out.String() != want {
+	if err := showChecks(&out, &out, watches, "notified"); err != nil || out.String() != want {
 		t.Fatalf("check:\n%s\nwant:\n%s", out.String(), want)
 	}
 	out.Reset()
@@ -80,7 +80,7 @@ func TestCheckScopes(t *testing.T) {
 #8  edgepad: offline
     master (x86_64-linux)
 `
-	if code, err := showChecks(&out, &out, watches, "notified"); err != nil || code != 2 || out.String() != want {
+	if err := showChecks(&out, &out, watches, "notified"); err != nil || out.String() != want {
 		t.Fatalf("check:\n%s\nwant:\n%s", out.String(), want)
 	}
 }

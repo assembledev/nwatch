@@ -8,6 +8,16 @@ import (
 	"testing"
 )
 
+func TestHelp(t *testing.T) {
+	for _, command := range []string{"probe", "add", "list", "check", "rm"} {
+		for _, flag := range []string{"-h", "--help"} {
+			if code := run([]string{command, flag}, nil); code != 0 {
+				t.Errorf("%s %s: exit %d", command, flag, code)
+			}
+		}
+	}
+}
+
 func TestVerdict(t *testing.T) {
 	for _, tc := range []struct {
 		result  result

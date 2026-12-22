@@ -182,69 +182,84 @@ func (l watchlist) print(out io.Writer) {
 	}
 }
 
-func (w watch) change(s style, success string) (value, note string) {
-	if w.Error != "" {
-		return s.text(red, w.Error), ""
+type checkOutput struct {
+	style
+	out io.Writer
+	err error
+}
+
+func (o *checkOutput) line(text string) {
+	if o.err == nil {
+		_, o.err = fmt.Fprintln(o.out, text)
 	}
-	value = w.available()
+}
+
+type checkRow struct {
+	dst         *checkOutput
+	value, note string
+	width       int
+}
+
+func (w watch) change(dst *checkOutput, success string) checkRow {
+	if w.Error != "" {
+		return checkRow{dst: dst, value: dst.text(red, w.Error)}
+	}
+	value := w.available()
+	var color, note string
 	if w.Match {
 		if w.Previous == "" && w.Version != "" {
 			value = "new " + value
 		}
 		if w.NotifyError == "" {
-			value, note = s.text(green, value), s.text(green, success)
+			color, note = green, success
 		} else {
-			value = s.text(bold, value)
+			color = bold
 		}
 	} else if w.Version != "" {
 		note = "need >=" + w.Minimum
 	}
+	width := utf8.RuneCountInString(value)
+	value = dst.text(color, value)
 	if w.Previous != "" && w.Version != "" {
-		value = s.text(dim, w.Previous) + " → " + value
+		width += utf8.RuneCountInString(w.Previous) + 3
+		value = dst.text(dim, w.Previous) + " → " + value
 	}
-	return value, note
+	return checkRow{dst, value, dst.text(color, note), width}
 }
 
-func showChecks(out, errOut io.Writer, watches []watch, success string) (int, error) {
-	code := 0
-	var writeErr error
-	printLine := func(dest io.Writer, text string) {
-		if writeErr == nil {
-			_, writeErr = fmt.Fprintln(dest, text)
-		}
-	}
+func showChecks(out, errOut io.Writer, watches []watch, success string) error {
+	report := &checkOutput{style: colors(out), out: out}
+	issues := &checkOutput{style: colors(errOut), out: errOut}
 	const longName = 24
 	for i, group := range groups(watches) {
-		if i > 0 {
-			printLine(out, "")
-		}
 		id, name, width := 0, 0, 0
 		rev := ""
-		footer := errOut
-		for _, w := range group {
+		footer := issues
+		rows := make([]checkRow, len(group))
+		for i, w := range group {
 			id = max(id, len(tag(w.ID)))
 			if len(w.Package) <= longName {
 				name = max(name, len(w.Package))
 			}
-			if w.Error != "" {
-				continue // Revision belongs to the last good observation.
+			if w.Error == "" {
+				rev = w.Revision
 			}
-			rev = w.Revision
-			if w.NotifyError == "" {
-				footer = out
+			dst := issues
+			if !w.hasError() {
+				dst, footer = report, report
 			}
-			if value, note := w.change(false, success); note != "" {
-				width = max(width, utf8.RuneCountInString(value))
+			rows[i] = w.change(dst, success)
+			if rows[i].note != "" {
+				width = max(width, rows[i].width)
 			}
 		}
+		if i > 0 {
+			footer.line("")
+		}
 		indent := strings.Repeat(" ", id+2)
-		for _, w := range group {
-			dest := out
-			if w.Error != "" || w.NotifyError != "" {
-				dest, code = errOut, 2
-			}
-			s := colors(dest)
-			prefix := s.text(blue, fmt.Sprintf("%-*s", id, tag(w.ID))) + "  " + s.text(bold, w.Package) + ":"
+		for i, w := range group {
+			row := rows[i]
+			prefix := row.dst.text(blue, fmt.Sprintf("%-*s", id, tag(w.ID))) + "  " + row.dst.text(bold, w.Package) + ":"
 			switch {
 			case len(w.Package) > longName:
 				prefix += "\n" + indent
@@ -253,20 +268,18 @@ func showChecks(out, errOut io.Writer, watches []watch, success string) (int, er
 			default:
 				prefix += strings.Repeat(" ", name-len(w.Package)+2)
 			}
-			value, note := w.change(s, success)
-			if note != "" {
-				plain, _ := w.change(false, success)
-				value += strings.Repeat(" ", width-utf8.RuneCountInString(plain)+3) + note
+			if row.note != "" {
+				row.value += strings.Repeat(" ", width-row.width+3) + row.note
 			}
-			printLine(dest, prefix+value)
+			row.dst.line(prefix + row.value)
 			if w.NotifyError != "" {
-				printLine(dest, indent+s.text(red, w.NotifyError)+": watch kept for retry")
+				issues.line(indent + issues.text(red, w.NotifyError) + ": watch kept for retry")
 			}
 		}
-		printLine(footer, colors(footer).text(dim, indent+source(group[0].Branch, rev, group[0].System)))
+		footer.line(footer.text(dim, indent+source(group[0].Branch, rev, group[0].System)))
 	}
-	if writeErr != nil {
-		return 2, fmt.Errorf("writing results: %w", writeErr)
+	if report.err != nil {
+		return fmt.Errorf("writing results: %w", report.err)
 	}
-	return code, nil
+	return nil
 }

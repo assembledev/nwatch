@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func writeConfig(t *testing.T, dir, config string) {
@@ -43,22 +45,32 @@ exit "$NOTIFY_STATUS"
 	}
 }
 
-func TestStdoutDelivery(t *testing.T) {
+func useStdout(t *testing.T) {
+	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_DIRS", t.TempDir())
 	t.Setenv("NWATCH_REQUIRE_NOTIFICATION", "")
+}
+
+func closedFile(t *testing.T) *os.File {
+	t.Helper()
+	f, err := os.CreateTemp(t.TempDir(), "output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	return f
+}
+
+func TestStdoutDelivery(t *testing.T) {
+	useStdout(t)
 	t.Setenv("PATH", "") // Neither Nix nor notify-send is needed on a cache hit.
 	seedWatches(t, watch{target: target{Package: "hello"}, Revision: "abc", Match: true})
 	resolve := func(string) (string, error) { return "abc", nil }
 
 	original := os.Stdout
 	defer func() { os.Stdout = original }()
-	closed, err := os.CreateTemp(t.TempDir(), "output")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed.Close()
-	os.Stdout = closed
+	os.Stdout = closedFile(t)
 	if run([]string{"check"}, resolve) != 2 {
 		t.Fatal("expected a write error")
 	}
@@ -68,6 +80,27 @@ func TestStdoutDelivery(t *testing.T) {
 	}
 	if l, err := loadWatches(); err != nil || len(l.Watches) != 0 {
 		t.Fatalf("watch was not retired: %+v, %v", l, err)
+	}
+}
+
+func TestBrokenStderr(t *testing.T) {
+	useStdout(t)
+	seedWatches(t,
+		watch{target: target{Package: "hello", Branch: "main"}, Revision: "abc", Match: true},
+		watch{target: target{Package: "other", Branch: "offline"}},
+	)
+	original := os.Stderr
+	defer func() { os.Stderr = original }()
+	os.Stderr = closedFile(t)
+	code := run([]string{"check"}, func(branch string) (string, error) {
+		if branch == "offline" {
+			return "", errors.New("offline")
+		}
+		return "abc", nil
+	})
+	l, err := loadWatches()
+	if code != 2 || err != nil || len(l.Watches) != 1 || l.Watches[0].ID != 2 || l.Watches[0].Error == "" {
+		t.Fatalf("exit %d, expected only the failed lookup to remain: %+v, %v", code, l, err)
 	}
 }
 
@@ -92,6 +125,16 @@ func TestScheduledDestination(t *testing.T) {
 		if _, err := configuredDestination(); err == nil {
 			t.Fatalf("invalid configuration accepted: %s", invalid)
 		}
+	}
+	path := filepath.Join(user, "nwatch", "config.json")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := configuredDestination(); err == nil {
+		t.Fatal("broken config symlink fell through to system settings")
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if run([]string{"check"}, func(string) (string, error) { return "abc", nil }) != 0 || alerts() == "" {
@@ -139,16 +182,31 @@ func TestDeliveryRetry(t *testing.T) {
 }
 
 func TestOverlappingChecks(t *testing.T) {
-	alerts := recordNotifications(t)
-	seedWatches(t, watch{target: target{"hello", "", "main", "x86_64-linux"}, Revision: "abc", Match: true})
-	// Finish the second check while the first one is still resolving the branch.
-	code := run([]string{"check"}, func(string) (string, error) {
-		if run([]string{"check"}, func(string) (string, error) { return "abc", nil }) != 0 {
-			t.Fatal("second check failed")
-		}
-		return "abc", nil
-	})
-	if code != 0 || strings.Count(alerts(), "hello on main") != 1 {
-		t.Fatalf("expected one delivery, got %q", alerts())
+	for _, tc := range []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"second check delivers", nil, 0},
+		{"second lookup fails", errors.New("offline"), 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			alerts := recordNotifications(t)
+			seedWatches(t, watch{
+				target:   target{"hello", "", "main", "x86_64-linux"},
+				Revision: "abc", Match: true, Checked: time.Now().UTC(),
+			})
+			code := run([]string{"check", "1"}, func(string) (string, error) {
+				second := run([]string{"check"}, func(string) (string, error) { return "abc", tc.err })
+				if second != tc.want {
+					t.Fatalf("second check: exit %d, want %d", second, tc.want)
+				}
+				return "abc", nil
+			})
+			l, err := loadWatches()
+			if code != 0 || err != nil || len(l.Watches) != 0 || strings.Count(alerts(), "hello on main") != 1 {
+				t.Fatalf("expected one delivery: exit %d, %+v, %v, %q", code, l, err, alerts())
+			}
+		})
 	}
 }

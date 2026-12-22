@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/signal"
 	"slices"
+	"syscall"
 	"time"
 )
 
@@ -32,53 +34,75 @@ func checkWatches(id int, resolve func(string) (string, error)) int {
 		return fail("scheduled checks require a notification destination; set destination to desktop in nwatch/config.json")
 	}
 
-	// Don't hold the file lock during a lookup. Only replace unchanged watches.
-	updates := make(map[watch]*watch)
-	for i, w := range watches {
-		updates[w] = &watches[i]
-	}
-	refresh(watches, resolve)
+	// Handle a closed pipe as a write error before committing the watchlist.
+	signal.Ignore(syscall.SIGPIPE)
+	defer signal.Reset(syscall.SIGPIPE)
+
+	updates := refresh(watches, resolve)
 	var checked []watch
-	var code int
 	err = editWatches(func(current *watchlist) error {
-		// Only one overlapping check can deliver the same match.
-		active := current.Watches[:0]
-		for _, w := range current.Watches {
-			if next, ok := updates[w]; ok {
-				w = *next
-				matched := w.Error == "" && w.Match
-				w.NotifyError = ""
-				if matched && dest == desktop {
-					w.NotifyError = w.notifyDesktop()
-				}
-				checked = append(checked, w)
-				if matched && w.NotifyError == "" {
-					continue
-				}
-				// Only a pending alert needs its original diff on the next run.
-				if !w.Match {
-					w.Previous = ""
-				}
-			}
-			active = append(active, w)
-		}
-		current.Watches = active
-		// For stdout the report itself is delivery. Abort the edit on write failure.
+		checked = current.apply(updates, dest)
+		// The stdout report is delivery. Desktop delivery is already complete.
 		if dest == stdout {
-			var writeErr error
-			code, writeErr = showChecks(os.Stdout, os.Stderr, checked, "matched")
-			return writeErr
+			return showChecks(os.Stdout, os.Stderr, checked, "matched")
 		}
 		return nil
 	})
-	// Logging failures must not cause a second desktop notification.
 	if err == nil && dest == desktop {
-		code, err = showChecks(os.Stdout, os.Stderr, checked, "notified")
+		err = showChecks(os.Stdout, os.Stderr, checked, "notified")
 	}
 	if err != nil {
 		return fail("%v", err)
 	}
-	return code
+	if slices.ContainsFunc(checked, watch.hasError) {
+		return 2
+	}
+	return 0
+}
+
+func (w watch) hasError() bool {
+	return w.Error != "" || w.NotifyError != ""
+}
+
+func (w watch) lastSuccess() time.Time {
+	if w.Error != "" {
+		return w.LastGood
+	}
+	return w.Checked
+}
+
+type update struct {
+	lastSuccess time.Time
+	result      *watch
+}
+
+// Apply results under the watchlist lock. A concurrent success supersedes
+// our lookup; a failed lookup leaves the last successful observation intact.
+func (l *watchlist) apply(updates map[int]update, dest destination) []watch {
+	var checked []watch
+	active := l.Watches[:0]
+	for _, w := range l.Watches {
+		u, ok := updates[w.ID]
+		if !ok || !w.lastSuccess().Equal(u.lastSuccess) {
+			active = append(active, w)
+			continue
+		}
+		w = *u.result
+		w.NotifyError = ""
+		if w.Error == "" && w.Match && dest == desktop {
+			w.NotifyError = w.notifyDesktop()
+		}
+		checked = append(checked, w)
+		if w.Match && !w.hasError() {
+			continue
+		}
+		if !w.Match {
+			w.Previous = ""
+		}
+		active = append(active, w)
+	}
+	l.Watches = active
+	return checked
 }
 
 type batch struct{ rev, system string }
@@ -106,7 +130,11 @@ func pending(watches []watch, resolve func(string) (string, error)) map[batch][]
 	return batches
 }
 
-func refresh(watches []watch, resolve func(string) (string, error)) {
+func refresh(watches []watch, resolve func(string) (string, error)) map[int]update {
+	updates := make(map[int]update, len(watches))
+	for i, w := range watches {
+		updates[w.ID] = update{w.lastSuccess(), &watches[i]}
+	}
 	for key, group := range pending(watches, resolve) {
 		targets := make([]target, len(group))
 		for i, w := range group {
@@ -129,6 +157,7 @@ func refresh(watches []watch, resolve func(string) (string, error)) {
 			}
 		}
 	}
+	return updates
 }
 
 func (w *watch) failed(message string) {
