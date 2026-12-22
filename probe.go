@@ -14,6 +14,15 @@ import (
 	"time"
 )
 
+type target struct {
+	Package string `json:"package"`
+	Minimum string `json:"minimum,omitempty"`
+	Branch  string `json:"branch"`
+	System  string `json:"system"`
+}
+
+var errBranchNotFound = errors.New("branch not found")
+
 // Resolve first: Nix can fall back to a stale branch head even with --refresh.
 func branchHead(branch string) (string, error) {
 	client := http.Client{Timeout: 15 * time.Second}
@@ -22,6 +31,9 @@ func branchHead(branch string) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", errBranchNotFound
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("GitHub returned %s", resp.Status)
 	}
@@ -41,14 +53,19 @@ func branchHead(branch string) (string, error) {
 var expression string
 
 type result struct {
-	System, Version string
-	Found, Match    bool
+	System, Version, Revision string
+	Found, Match              bool
+	Invalid                   string
 }
 
-func evaluate(rev, system, attr, minimum string) (result, error) {
+func (t target) probe(resolve func(string) (string, error)) (result, error) {
+	rev, err := resolve(t.Branch)
+	if err != nil {
+		return result{}, fmt.Errorf("cannot resolve %s: %w", t.Branch, err)
+	}
 	cmd := exec.Command("nix", "eval", "--json", "--log-format", "internal-json", "--no-allow-import-from-derivation",
-		"--file", "-", "result", "--argstr", "rev", rev, "--argstr", "system", system,
-		"--argstr", "attr", attr, "--argstr", "minimum", minimum)
+		"--file", "-", "result", "--argstr", "rev", rev, "--argstr", "system", t.System,
+		"--argstr", "attr", t.Package, "--argstr", "minimum", t.Minimum)
 	cmd.Stdin = strings.NewReader(expression)
 	// --file enables impure evaluation. Don't inherit local nixpkgs policy.
 	for _, env := range os.Environ() {
@@ -58,7 +75,7 @@ func evaluate(rev, system, attr, minimum string) (result, error) {
 	}
 	if info, err := os.Stderr.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
 		timer := time.AfterFunc(5*time.Second, func() {
-			line(os.Stderr, dim, fmt.Sprintf("Checking %s at nixpkgs %.12s…", attr, rev))
+			line(os.Stderr, dim, fmt.Sprintf("Checking %s at nixpkgs %.12s…", t.Package, rev))
 		})
 		defer timer.Stop()
 	}
@@ -69,9 +86,14 @@ func evaluate(rev, system, attr, minimum string) (result, error) {
 		}
 		return result{}, err
 	}
-	var r result
-	err = json.Unmarshal(data, &r)
-	return r, err
+	r := result{Revision: rev}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return result{}, err
+	}
+	if r.Invalid != "" {
+		return r, errors.New(r.Invalid)
+	}
+	return r, nil
 }
 
 // raw_msg contains the cause without Nix's evaluation trace.

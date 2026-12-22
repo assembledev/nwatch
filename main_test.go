@@ -26,7 +26,8 @@ func TestVerdict(t *testing.T) {
 	}
 }
 
-func TestProbe(t *testing.T) {
+func pinnedRevision(t *testing.T) string {
+	t.Helper()
 	// Use the dev shell's nixpkgs pin instead of a moving GitHub branch.
 	data, err := os.ReadFile("flake.lock")
 	if err != nil {
@@ -42,7 +43,11 @@ func TestProbe(t *testing.T) {
 	if rev == "" {
 		t.Fatal("missing nixpkgs revision")
 	}
+	return rev
+}
 
+func TestProbe(t *testing.T) {
+	rev := pinnedRevision(t)
 	for _, tc := range []struct {
 		args string
 		want int

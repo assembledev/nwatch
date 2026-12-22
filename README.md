@@ -2,6 +2,8 @@
 
 Check whether a package or version has reached your nixpkgs branch.
 
+## Probe once
+
 ```console
 $ nwatch probe hyprland '>=0.55.0'
 ✓ hyprland 0.57.2 satisfies >=0.55.0
@@ -19,7 +21,26 @@ nwatch probe --branch master --system aarch64-linux python3Packages.requests
 
 Minimum versions use [Nix version ordering](https://nix.dev/manual/nix/stable/language/builtins.html#builtins-compareVersions).
 
-Exit codes: `0` match, `1` missing or too old, `2` error.
+Probe exit codes: `0` match, `1` missing or too old, `2` error.
+
+## Watchlist
+
+```console
+$ nwatch add hyprland '>=0.58.0'
+✓ Watching hyprland >=0.58.0 (#1)
+$ nwatch list
+ID  Package   Target    Available  Last checked  Branch          System
+1   hyprland  >=0.58.0  0.57.2     12 min ago    nixos-unstable  x86_64-linux
+$ nwatch rm 1
+✓ Removed hyprland >=0.58.0
+```
+
+`add` takes the same arguments as `probe`. It checks once and saves only
+pending targets. Adding the same target again returns its existing ID.
+If the lookup fails temporarily, `add` saves the watch with the error and exits 2.
+
+`list` reads the last results offline. Watches live in
+`$XDG_STATE_HOME/nwatch/watches.json` (default: `~/.local/state/nwatch/watches.json`).
 
 ## Development
 

@@ -6,10 +6,14 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
-const usage = "Usage: nwatch probe [--branch BRANCH] [--system SYSTEM] PACKAGE ['>=VERSION']"
+const usage = `Usage: nwatch probe [--branch BRANCH] [--system SYSTEM] PACKAGE ['>=VERSION']
+       nwatch add   [--branch BRANCH] [--system SYSTEM] PACKAGE ['>=VERSION']
+       nwatch list
+       nwatch rm ID`
 
 const (
 	green  = "\x1b[32m"
@@ -32,11 +36,35 @@ func run(args []string, resolve func(string) (string, error)) int {
 		fmt.Println(usage)
 		return 0
 	}
-	if args[0] != "probe" {
+	switch args[0] {
+	case "list":
+		if len(args) != 1 {
+			return fail("usage: nwatch list")
+		}
+		list, err := loadWatches()
+		if err != nil {
+			return fail("%v", err)
+		}
+		list.print(os.Stdout)
+		return 0
+	case "rm":
+		if len(args) != 2 {
+			return fail("usage: nwatch rm ID")
+		}
+		id, err := strconv.Atoi(args[1])
+		if err != nil || id < 1 {
+			return fail("expected a positive watch ID")
+		}
+		return removeWatch(id)
+	case "probe", "add":
+		return runTarget(args, resolve)
+	default:
 		return fail("unknown command %q\n%s", args[0], usage)
 	}
+}
 
-	flags := flag.NewFlagSet("probe", flag.ContinueOnError)
+func runTarget(args []string, resolve func(string) (string, error)) int {
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	branch := flags.String("branch", "nixos-unstable", "nixpkgs branch")
 	system := flags.String("system", "", "Nix system (default: local system)")
@@ -62,21 +90,24 @@ func run(args []string, resolve func(string) (string, error)) int {
 	}
 	minimum := strings.TrimPrefix(flags.Arg(1), ">=")
 
-	rev, err := resolve(*branch)
-	if err != nil {
-		return fail("cannot resolve %s: %v", *branch, err)
+	t := target{Package: attr, Minimum: minimum, Branch: *branch, System: *system}
+	if args[0] == "add" {
+		return addWatch(t, resolve)
 	}
-	r, err := evaluate(rev, *system, attr, minimum)
+	r, err := t.probe(resolve)
 	if err != nil {
 		return fail("%v", err)
 	}
+	return t.show(r)
+}
 
+func (t target) show(r result) int {
 	style, code := green, 0
 	if !r.Match {
 		style, code = yellow, 1
 	}
-	line(os.Stdout, style, r.verdict(attr, minimum))
-	line(os.Stdout, dim, fmt.Sprintf("  %s @ %.12s · %s", *branch, rev, r.System))
+	line(os.Stdout, style, r.verdict(t.Package, t.Minimum))
+	line(os.Stdout, dim, fmt.Sprintf("  %s @ %.12s · %s", t.Branch, r.Revision, r.System))
 	return code
 }
 
