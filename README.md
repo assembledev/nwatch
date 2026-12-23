@@ -42,16 +42,33 @@ Pass `--branch` or `--system` before the package name to override either.
 | `nwatch check 1` | Check only watch `#1`. |
 | `nwatch rm 1` | Cancel watch `#1`. |
 
+## Notifications
+
 By default, `check` removes matches after writing the results to stdout.
-For desktop alerts, put `{"destination":"desktop"}` in `~/.config/nwatch/config.json`.
-Manual and scheduled checks then remove a watch only after the desktop accepts the notification.
-After a failure, nwatch retries on the next check if the package still matches.
+To receive desktop notifications, put `{"destination":"desktop"}` in `~/.config/nwatch/config.json`.
+
+For [ntfy](https://docs.ntfy.sh/publish/), use this configuration instead:
+
+```json
+{
+  "destination": "ntfy",
+  "ntfy": {
+    "server": "https://ntfy.example.com",
+    "topic": "nwatch",
+    "tokenFile": "/run/secrets/ntfy-token"
+  }
+}
+```
+
+Subscribe to the same topic in your ntfy client. `tokenFile` points to a file containing an access token. Relative paths start at the directory containing `config.json`. Omit `tokenFile` for anonymous publishing.
+
+Manual and scheduled checks remove a watch only after the destination accepts the notification.
+If delivery fails, nwatch retries on the next check.
 
 ## Set up hourly checks
 
 Add `inputs.nwatch.url = "github:assembledev/nwatch";` to your flake.
-Choose one module to enable desktop notifications and the systemd user timer.
-The service requires a notification destination so a journal entry can't clear a watch.
+The timer requires a notification destination. For ntfy, pass the [ntfy settings](#notifications) to `builtins.toJSON` instead. Use a quoted string for `tokenFile` to keep the token out of the Nix store.
 
 <details>
 <summary>NixOS</summary>

@@ -26,12 +26,12 @@ func checkWatches(id int, resolve func(string) (string, error)) int {
 		fmt.Println("No watches.")
 		return 0
 	}
-	dest, err := configuredDestination()
+	notify, err := configuredDestination()
 	if err != nil {
 		return fail("%v", err)
 	}
-	if dest == stdout && os.Getenv("NWATCH_REQUIRE_NOTIFICATION") == "1" {
-		return fail("scheduled checks require a notification destination; set destination to desktop in nwatch/config.json")
+	if notify == nil && os.Getenv("NWATCH_REQUIRE_NOTIFICATION") == "1" {
+		return fail("scheduled checks require a notification destination; set destination to desktop or ntfy in nwatch/config.json")
 	}
 
 	// Handle a closed pipe as a write error before committing the watchlist.
@@ -41,14 +41,13 @@ func checkWatches(id int, resolve func(string) (string, error)) int {
 	updates := refresh(watches, resolve)
 	var checked []watch
 	err = editWatches(func(current *watchlist) error {
-		checked = current.apply(updates, dest)
-		// The stdout report is delivery. Desktop delivery is already complete.
-		if dest == stdout {
+		checked = current.apply(updates, notify)
+		if notify == nil {
 			return showChecks(os.Stdout, os.Stderr, checked, "matched")
 		}
 		return nil
 	})
-	if err == nil && dest == desktop {
+	if err == nil && notify != nil {
 		err = showChecks(os.Stdout, os.Stderr, checked, "notified")
 	}
 	if err != nil {
@@ -78,7 +77,10 @@ type update struct {
 
 // Apply results under the watchlist lock. A concurrent success supersedes
 // our lookup; a failed lookup leaves the last successful observation intact.
-func (l *watchlist) apply(updates map[int]update, dest destination) []watch {
+func (l *watchlist) apply(updates map[int]update, notify notifier) []watch {
+	// Bound delivery time under the lock, even when many watches match.
+	deadline := time.Now().Add(15 * time.Second)
+
 	var checked []watch
 	active := l.Watches[:0]
 	for _, w := range l.Watches {
@@ -89,8 +91,8 @@ func (l *watchlist) apply(updates map[int]update, dest destination) []watch {
 		}
 		w = *u.result
 		w.NotifyError = ""
-		if w.Error == "" && w.Match && dest == desktop {
-			w.NotifyError = w.notifyDesktop()
+		if w.Error == "" && w.Match && notify != nil {
+			w.NotifyError = w.deliver(deadline, notify)
 		}
 		checked = append(checked, w)
 		if w.Match && !w.hasError() {
