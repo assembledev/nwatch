@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -179,6 +181,27 @@ func TestDeliveryRetry(t *testing.T) {
 	if err != nil || l.LastID != 1 || len(l.Watches) != 0 || alerts() != first+first {
 		t.Fatalf("unexpected state after retry: %+v, %v, %q", l, err, alerts())
 	}
+}
+
+func TestDeliveryTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var list watchlist
+		updates := make(map[int]update)
+		for i := 1; i <= 5; i++ {
+			list.Watches = append(list.Watches, watch{ID: i})
+			updates[i] = update{result: &watch{ID: i, Match: true}}
+		}
+		start := time.Now()
+		calls := 0
+		list.apply(updates, func(ctx context.Context, title, body string) string {
+			calls++
+			<-ctx.Done()
+			return "timed out"
+		})
+		if calls != 3 || time.Since(start) != 15*time.Second || len(list.Watches) != 5 {
+			t.Fatalf("%d attempts in %v, %d watches left", calls, time.Since(start), len(list.Watches))
+		}
+	})
 }
 
 func TestOverlappingChecks(t *testing.T) {

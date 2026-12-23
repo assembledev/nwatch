@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,17 +13,13 @@ import (
 	"time"
 )
 
-type destination string
+// With no notifier, the stdout report is the delivery.
+type notifier func(ctx context.Context, title, body string) string
 
-const (
-	stdout  destination = "stdout"
-	desktop destination = "desktop"
-)
-
-func configuredDestination() (destination, error) {
+func configuredDestination() (notifier, error) {
 	home, err := os.UserConfigDir()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	dirs := os.Getenv("XDG_CONFIG_DIRS")
 	if dirs == "" {
@@ -38,25 +35,41 @@ func configuredDestination() (destination, error) {
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		var config struct {
-			Destination destination `json:"destination"`
+			Destination string     `json:"destination"`
+			Ntfy        ntfyConfig `json:"ntfy"`
 		}
-		if err := json.Unmarshal(data, &config); err != nil {
-			return "", fmt.Errorf("reading %s: %w", path, err)
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&config); err != nil {
+			return nil, fmt.Errorf("reading %s: %w", path, err)
 		}
-		if config.Destination != stdout && config.Destination != desktop {
-			return "", fmt.Errorf("%s: destination must be stdout or desktop", path)
+		if len(bytes.TrimSpace(data[decoder.InputOffset():])) != 0 {
+			return nil, fmt.Errorf("%s: unexpected data after configuration", path)
 		}
-		return config.Destination, nil
+		switch config.Destination {
+		case "stdout":
+			return nil, nil
+		case "desktop":
+			return notifyDesktop, nil
+		case "ntfy":
+			return config.Ntfy.notifier(filepath.Dir(path))
+		default:
+			return nil, fmt.Errorf("%s: destination must be stdout, desktop or ntfy", path)
+		}
 	}
-	return stdout, nil
+	return nil, nil
 }
 
 const alertFailed = "alert failed"
 
-func (w watch) notifyDesktop() string {
+func (w watch) deliver(deadline time.Time, send notifier) string {
+	timeout := min(5*time.Second, time.Until(deadline))
+	if timeout <= 0 {
+		return "delivery time limit reached"
+	}
 	title := w.Package + " on " + w.Branch
 	body := "Available"
 	if w.Version != "" {
@@ -70,10 +83,14 @@ func (w watch) notifyDesktop() string {
 	}
 	body += fmt.Sprintf("\n%s at %.12s", w.System, w.Revision)
 
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return send(ctx, title, body)
+}
+
+func notifyDesktop(ctx context.Context, title, body string) string {
 	// The desktop accepts markup in the body. Keep package metadata literal.
 	body = strings.NewReplacer("&", "&amp;", "<", "&lt;").Replace(body)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	err := exec.CommandContext(ctx, "notify-send", "--app-name=nwatch", "--", title, body).Run()
 	switch {
 	case err == nil:
