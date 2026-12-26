@@ -1,6 +1,6 @@
 # nwatch
 
-Find out when a package or version reaches your Nixpkgs branch.
+Find out when a package, version, pull request or commit reaches your Nixpkgs branch.
 
 ![nwatch checks three packages. Ghostty and ripgrep reach their target versions, leaving only Hyprland on the watchlist.](https://github.com/user-attachments/assets/336e867f-f5bb-4769-a751-a0dcdfc81515)
 
@@ -41,6 +41,24 @@ Pass `--branch` or `--system` before the package name to override either.
 | `nwatch check` | Check all watches now. |
 | `nwatch check 1` | Check only watch `#1`. |
 | `nwatch rm 1` | Cancel watch `#1`. |
+
+## Watch a pull request or commit
+
+For fixes that don't change the package version, use a Nixpkgs PR number or commit SHA:
+
+```sh
+nwatch add --pr 606959
+nwatch probe --branch master --commit d1a683c7e1fc
+```
+
+`add` and `probe` show the PR title or commit subject so you can verify the target.
+They default to `nixos-unstable`, use GitHub directly and don't take `--system`.
+
+A PR can be `open`, `merged` (waiting for the target branch), or `on branch` (matched).
+If a watched PR closes without merging, it stays listed as `closed` in case it reopens.
+
+A match requires the PR's merge commit or the specified SHA (7–40 hex digits) in the branch history.
+Cherry-picks with a different SHA don't count.
 
 ## Notifications
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=Check watched packages in nixpkgs
+Description=Check watched packages and changes in nixpkgs
 
 [Service]
 Type=oneshot

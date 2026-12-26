@@ -9,9 +9,9 @@ import (
 func TestNixDiff(t *testing.T) {
 	then := time.Now().Add(-12 * time.Minute)
 	watches := []watch{
-		{ID: 1, target: target{"edgepad", "", "nixos-unstable", "x86_64-linux"}, Checked: then},
-		{ID: 2, target: target{"hyprland", "0.58.0", "nixos-unstable", "x86_64-linux"}, Checked: then, Version: "0.57.2"},
-		{ID: 3, target: target{"firefox", "155.0", "nixos-unstable", "x86_64-linux"}, Checked: then, Version: "154.0"},
+		{ID: 1, target: target{Package: "edgepad", Branch: "nixos-unstable", System: "x86_64-linux"}, Checked: then},
+		{ID: 2, target: target{Package: "hyprland", Minimum: "0.58.0", Branch: "nixos-unstable", System: "x86_64-linux"}, Checked: then, Version: "0.57.2"},
+		{ID: 3, target: target{Package: "firefox", Minimum: "155.0", Branch: "nixos-unstable", System: "x86_64-linux"}, Checked: then, Version: "154.0"},
 	}
 	var out strings.Builder
 	watchlist{Watches: watches}.print(&out)
@@ -42,10 +42,10 @@ func TestNixDiff(t *testing.T) {
 
 func TestCheckFailureOutput(t *testing.T) {
 	watches := []watch{
-		{ID: 1, target: target{"edgepad", "", "nixos-unstable", "x86_64-linux"}, Revision: "abc"},
-		{ID: 2, target: target{"hyprland", "0.58.0", "nixos-unstable", "x86_64-linux"}, Revision: "abc",
+		{ID: 1, target: target{Package: "edgepad", Branch: "nixos-unstable", System: "x86_64-linux"}, Revision: "abc"},
+		{ID: 2, target: target{Package: "hyprland", Minimum: "0.58.0", Branch: "nixos-unstable", System: "x86_64-linux"}, Revision: "abc",
 			Previous: "0.57.2", Version: "0.58.1", Match: true, NotifyError: alertFailed},
-		{ID: 3, target: target{"firefox", "155.0", "nixos-unstable", "x86_64-linux"}, Error: "evaluation failed"},
+		{ID: 3, target: target{Package: "firefox", Minimum: "155.0", Branch: "nixos-unstable", System: "x86_64-linux"}, Error: "evaluation failed"},
 	}
 	var out strings.Builder
 	want := `#1  edgepad:   not found
@@ -66,10 +66,10 @@ func TestCheckFailureOutput(t *testing.T) {
 
 func TestCheckScopes(t *testing.T) {
 	watches := []watch{
-		{ID: 7, target: target{"linuxPackages_6_18.kernel", "6.18.66", "master", "aarch64-linux"},
+		{ID: 7, target: target{Package: "linuxPackages_6_18.kernel", Minimum: "6.18.66", Branch: "master", System: "aarch64-linux"},
 			Previous: "6.18.65", Version: "6.18.67", Match: true, Revision: "abc"},
-		{ID: 8, target: target{"edgepad", "", "master", "x86_64-linux"}, Error: "offline", Revision: "stale"},
-		{ID: 12, target: target{"other", "", "master", "aarch64-linux"}, Revision: "abc"},
+		{ID: 8, target: target{Package: "edgepad", Branch: "master", System: "x86_64-linux"}, Error: "offline", Revision: "stale"},
+		{ID: 12, target: target{Package: "other", Branch: "master", System: "aarch64-linux"}, Revision: "abc"},
 	}
 	var out strings.Builder
 	want := `#7   linuxPackages_6_18.kernel:
@@ -86,7 +86,7 @@ func TestCheckScopes(t *testing.T) {
 }
 
 func TestAddOutput(t *testing.T) {
-	w := watch{ID: 2, target: target{"hyprland", "0.58.0", "nixos-unstable", "x86_64-linux"}, Version: "0.57.2"}
+	w := watch{ID: 2, target: target{Package: "hyprland", Minimum: "0.58.0", Branch: "nixos-unstable", System: "x86_64-linux"}, Version: "0.57.2"}
 	var out strings.Builder
 	w.showAdded(&out)
 	if want := "#2  hyprland: 0.57.2   watching for >=0.58.0\n    nixos-unstable (x86_64-linux)\n"; out.String() != want {

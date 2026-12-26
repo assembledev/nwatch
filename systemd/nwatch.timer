@@ -1,5 +1,5 @@
 [Unit]
-Description=Schedule nixpkgs package checks
+Description=Schedule nixpkgs watch checks
 
 [Timer]
 OnCalendar=hourly

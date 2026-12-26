@@ -18,6 +18,8 @@ type watch struct {
 	target
 	Checked     time.Time `json:"checked"`
 	Revision    string    `json:"revision,omitempty"`
+	Title       string    `json:"title,omitempty"`
+	PRState     string    `json:"prState,omitempty"`
 	Version     string    `json:"version,omitempty"`
 	Previous    string    `json:"previous,omitempty"`
 	Match       bool      `json:"match,omitempty"`
@@ -33,17 +35,17 @@ type watchlist struct {
 
 const watchFile = "watches.json"
 
-func (l watchlist) find(t target) int {
+func (l watchlist) find(t target) watch {
 	for _, w := range l.Watches {
 		if w.target == t {
-			return w.ID
+			return w
 		}
 	}
-	return 0
+	return watch{}
 }
 
 func addWatch(t target, resolve func(string) (string, error)) int {
-	if t.System == "" {
+	if !t.isChange() && t.System == "" {
 		data, err := exec.Command("nix", "eval", "--offline", "--impure", "--raw", "--expr", "builtins.currentSystem").Output()
 		if err != nil {
 			return fail("cannot determine local Nix system: %v", err)
@@ -54,27 +56,33 @@ func addWatch(t target, resolve func(string) (string, error)) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	if id := list.find(t); id != 0 {
-		watchLine(os.Stdout, id, t.Package, "already watching")
+	if w := list.find(t); w.ID != 0 {
+		w.showLine(os.Stdout, "already watching")
 		return 0
 	}
 
 	r, probeErr := t.probe(resolve)
-	if r.Invalid != "" || errors.Is(probeErr, errBranchNotFound) {
+	if r.Invalid != "" || errors.Is(probeErr, errBranchNotFound) ||
+		probeErr == errPRNotFound || probeErr == errCommitNotFound {
 		return fail("%v; watch not saved", probeErr)
+	}
+	if r.PRState == "closed" {
+		return fail("%s closed without merging; watch not saved", t.name())
 	}
 	if r.Match {
 		return t.show(r, true)
 	}
-	w := watch{target: t, Checked: time.Now().UTC(), Revision: r.Revision, Version: r.Version}
+	w := watch{target: t}
+	w.record(r)
 	if probeErr != nil {
 		w.Error = probeErr.Error()
 	}
 	var added bool
 	err = editWatches(func(l *watchlist) error {
 		// Another add may have finished during the probe.
-		w.ID = l.find(t)
-		if w.ID == 0 {
+		if existing := l.find(t); existing.ID != 0 {
+			w = existing
+		} else {
 			added = true
 			l.LastID++
 			w.ID = l.LastID
@@ -86,11 +94,11 @@ func addWatch(t target, resolve func(string) (string, error)) int {
 		return fail("watch not saved: %v", err)
 	}
 	if !added {
-		watchLine(os.Stdout, w.ID, t.Package, "already watching")
+		w.showLine(os.Stdout, "already watching")
 		return 0
 	}
 	if probeErr != nil {
-		watchLine(os.Stderr, w.ID, t.Package, colors(os.Stderr).text(red, w.Error)+"; watch added")
+		w.showLine(os.Stderr, colors(os.Stderr).text(red, w.Error)+"; watch added")
 		return 2
 	}
 	w.showAdded(os.Stdout)
@@ -98,11 +106,11 @@ func addWatch(t target, resolve func(string) (string, error)) int {
 }
 
 func removeWatch(id int) int {
-	var removed string
+	var removed watch
 	err := editWatches(func(l *watchlist) error {
 		for i, w := range l.Watches {
 			if w.ID == id {
-				removed = w.Package
+				removed = w
 				l.Watches = slices.Delete(l.Watches, i, i+1)
 				return nil
 			}
@@ -112,7 +120,7 @@ func removeWatch(id int) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	watchLine(os.Stdout, id, removed, "watch removed")
+	removed.showLine(os.Stdout, "watch removed")
 	return 0
 }
 

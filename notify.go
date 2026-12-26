@@ -70,7 +70,13 @@ func (w watch) deliver(deadline time.Time, send notifier) string {
 	if timeout <= 0 {
 		return "delivery time limit reached"
 	}
-	title := w.Package + " on " + w.Branch
+	title := w.name() + " on " + w.Branch
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if w.isChange() {
+		body := strings.TrimSpace(fmt.Sprintf("%s\nIncluded at %.12s", w.Title, w.Revision))
+		return send(ctx, title, body)
+	}
 	body := "Available"
 	if w.Version != "" {
 		body = "First seen at " + w.Version
@@ -83,8 +89,6 @@ func (w watch) deliver(deadline time.Time, send notifier) string {
 	}
 	body += fmt.Sprintf("\n%s at %.12s", w.System, w.Revision)
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
 	return send(ctx, title, body)
 }
 

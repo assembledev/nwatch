@@ -47,7 +47,7 @@ func TestNtfyDelivery(t *testing.T) {
 	}
 	const rev = "123456789abcdef"
 	seedWatches(t, watch{
-		target: target{"hello", "2.9", "main", "x86_64-linux"}, Revision: rev,
+		target: target{Package: "hello", Minimum: "2.9", Branch: "main", System: "x86_64-linux"}, Revision: rev,
 		Match: true, Previous: "2.8", Version: "2.10",
 	})
 	resolve := func(string) (string, error) { return rev, nil }

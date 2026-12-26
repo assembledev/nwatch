@@ -54,10 +54,10 @@ func TestCheck(t *testing.T) {
 	rev := pinnedRevision(t)
 	resolve := func(string) (string, error) { return rev, nil }
 	seedWatches(t,
-		watch{target: target{"steam", "", "main", "aarch64-linux"}}, // throws on non-x86
-		watch{target: target{"hello", "2.9", "main", "aarch64-linux"}, Revision: "old"},
-		watch{target: target{"hello", "9999", "main", "aarch64-linux"}, Revision: "old", Version: "9999", Match: true, NotifyError: "offline"},
-		watch{target: target{"nwatch-missing-test", "", "main", "aarch64-linux"}},
+		watch{target: target{Package: "steam", Branch: "main", System: "aarch64-linux"}}, // throws on non-x86
+		watch{target: target{Package: "hello", Minimum: "2.9", Branch: "main", System: "aarch64-linux"}, Revision: "old"},
+		watch{target: target{Package: "hello", Minimum: "9999", Branch: "main", System: "aarch64-linux"}, Revision: "old", Version: "9999", Match: true, NotifyError: "offline"},
+		watch{target: target{Package: "nwatch-missing-test", Branch: "main", System: "aarch64-linux"}},
 	)
 	if run([]string{"check"}, resolve) != 2 {
 		t.Fatal("expected a package error")
@@ -96,7 +96,7 @@ func TestRetryUnchangedRevision(t *testing.T) {
 	rev := pinnedRevision(t)
 	then := time.Now().UTC().Add(-time.Hour)
 	seedWatches(t, watch{
-		target:   target{"hello", "", "one", "x86_64-linux"},
+		target:   target{Package: "hello", Branch: "one", System: "x86_64-linux"},
 		Revision: rev, Checked: then, Version: "old", Match: true,
 	})
 	offline := func(string) (string, error) { return "", errors.New("offline") }
