@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -15,53 +13,45 @@ import (
 )
 
 type target struct {
-	Package string `json:"package"`
+	Package string `json:"package,omitempty"`
 	Minimum string `json:"minimum,omitempty"`
 	Branch  string `json:"branch"`
-	System  string `json:"system"`
+	System  string `json:"system,omitempty"`
+	PR      string `json:"pr,omitempty"`
+	Commit  string `json:"commit,omitempty"`
 }
 
-var errBranchNotFound = errors.New("branch not found")
+func (t target) isChange() bool {
+	return t.PR != "" || t.Commit != ""
+}
 
-// Resolve first: Nix can fall back to a stale branch head even with --refresh.
-func branchHead(branch string) (string, error) {
-	client := http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get("https://api.github.com/repos/NixOS/nixpkgs/branches/" + url.PathEscape(branch))
-	if err != nil {
-		return "", err
+func (t target) name() string {
+	if t.PR != "" {
+		return "PR #" + t.PR
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return "", errBranchNotFound
+	if t.Commit != "" {
+		return fmt.Sprintf("commit %.12s", t.Commit)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("GitHub returned %s", resp.Status)
-	}
-	var head struct {
-		Commit struct{ SHA string }
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&head); err != nil {
-		return "", err
-	}
-	if head.Commit.SHA == "" {
-		return "", fmt.Errorf("GitHub returned no commit")
-	}
-	return head.Commit.SHA, nil
+	return t.Package
 }
 
 //go:embed probe.nix
 var expression string
 
 type result struct {
-	System, Version, Revision string
-	Found, Match              bool
-	Invalid                   string
+	System, Version, Revision, Title string
+	PRState                          string
+	Found, Match                     bool
+	Invalid                          string
 }
 
 func (t target) probe(resolve func(string) (string, error)) (result, error) {
 	rev, err := resolve(t.Branch)
 	if err != nil {
 		return result{}, fmt.Errorf("cannot resolve %s: %w", t.Branch, err)
+	}
+	if t.isChange() {
+		return t.probeChange(rev)
 	}
 	results, err := evaluate(rev, t.System, []target{t})
 	if err != nil {

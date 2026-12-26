@@ -24,7 +24,7 @@ buildGoModule {
   '';
 
   meta = {
-    description = "Get notified when a package or version reaches a nixpkgs branch";
+    description = "Get notified when a package, version, pull request or commit reaches a nixpkgs branch";
     homepage = "https://github.com/assembledev/nwatch";
     license = lib.licenses.mit;
     mainProgram = "nwatch";

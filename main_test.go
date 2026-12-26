@@ -108,7 +108,12 @@ func TestBranchFailure(t *testing.T) {
 }
 
 func TestInvalidTarget(t *testing.T) {
-	for _, args := range []string{"probe", "probe a..b", "probe hello =2", "probe hello >=", "probe a b c"} {
+	for _, args := range []string{
+		"probe", "probe a..b", "probe hello =2", "probe hello >=", "probe a b c",
+		"probe --pr 0", "probe --pr abc", "probe --commit dead", "probe --commit notasha",
+		"probe --pr 1 hello", "probe --commit abc1234 >=1", "probe --pr 1 --commit abc1234",
+		"probe --system x86_64-linux --pr 1",
+	} {
 		code := run(strings.Fields(args), func(string) (string, error) {
 			t.Fatalf("%q should fail before resolving a branch", args)
 			return "", nil

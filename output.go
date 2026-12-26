@@ -43,11 +43,26 @@ func source(branch, rev, system string) string {
 	if rev != "" {
 		branch += fmt.Sprintf("@%.12s", rev)
 	}
-	return branch + " (" + system + ")"
+	if system != "" {
+		branch += " (" + system + ")"
+	}
+	return branch
 }
 
 func (s style) verdict(t target, r result, adding bool) string {
-	prefix := s.text(bold, t.Package) + ": "
+	prefix := s.text(bold, t.name()) + ": "
+	if t.isChange() {
+		if !r.Match {
+			if r.PRState != "" {
+				return prefix + r.PRState
+			}
+			return prefix + "not on branch"
+		}
+		if adding {
+			return prefix + "already on branch, no watch added"
+		}
+		return prefix + s.text(green, "on branch")
+	}
 	if !r.Found {
 		return prefix + "not found"
 	}
@@ -69,6 +84,9 @@ func (s style) verdict(t target, r result, adding bool) string {
 
 func (t target) show(r result, adding bool) int {
 	fmt.Println(colors(os.Stdout).verdict(t, r, adding))
+	if r.Title != "" {
+		fmt.Println(r.Title)
+	}
 	line(os.Stdout, dim, source(t.Branch, r.Revision, r.System))
 	if !r.Match {
 		return 1
@@ -80,20 +98,26 @@ func tag(id int) string {
 	return fmt.Sprintf("#%d", id)
 }
 
-func watchLine(out io.Writer, id int, pkg, message string) {
+func (w watch) showLine(out io.Writer, message string) {
 	s := colors(out)
-	fmt.Fprintf(out, "%s  %s: %s\n", s.text(blue, tag(id)), s.text(bold, pkg), message)
+	fmt.Fprintf(out, "%s  %s: %s\n", s.text(blue, tag(w.ID)), s.text(bold, w.name()), message)
+	if w.Title != "" {
+		fmt.Fprintf(out, "%*s%s\n", len(tag(w.ID))+2, "", w.Title)
+	}
 }
 
 func (w watch) showAdded(out io.Writer) {
 	message := "watch added"
+	if w.PRState != "" {
+		message = w.PRState + ", watch added"
+	}
 	if w.Minimum != "" {
 		message = "watching for >=" + w.Minimum
 		if w.Version != "" {
 			message = w.Version + "   " + message
 		}
 	}
-	watchLine(out, w.ID, w.Package, message)
+	w.showLine(out, message)
 	line(out, dim, strings.Repeat(" ", len(tag(w.ID))+2)+source(w.Branch, "", w.System))
 }
 
@@ -126,6 +150,12 @@ func (w watch) available() string {
 	switch {
 	case w.Error != "":
 		return "unknown"
+	case w.isChange() && w.Match:
+		return "on branch"
+	case w.PRState != "":
+		return w.PRState
+	case w.isChange():
+		return "not on branch"
 	case w.Version != "":
 		return w.Version
 	case w.Match:
@@ -145,15 +175,26 @@ func (l watchlist) print(out io.Writer) {
 		if i > 0 {
 			fmt.Fprintln(out)
 		}
-		id, pkg, want, seen := 0, len("PACKAGE"), len("WANTED"), len("ON BRANCH")
+		header, status := "PACKAGE", "ON BRANCH"
+		if group[0].isChange() {
+			header, status = "CHANGE", "STATUS"
+		}
+		id, pkg, want, seen := 0, len(header), len("WANTED"), len(status)
 		for _, w := range group {
 			id = max(id, len(tag(w.ID)))
-			pkg = max(pkg, len(w.Package))
+			pkg = max(pkg, len(w.name()))
 			want = max(want, len(w.wanted()))
 			seen = max(seen, utf8.RuneCountInString(w.available()))
 		}
 		indent := strings.Repeat(" ", id+2)
-		line(out, dim, fmt.Sprintf("%s%-*s   %-*s   %-*s   CHECKED", indent, pkg, "PACKAGE", want, "WANTED", seen, "ON BRANCH"))
+		columns := func(name, wanted string) string {
+			text := fmt.Sprintf("%-*s   ", pkg, name)
+			if !group[0].isChange() {
+				text += fmt.Sprintf("%-*s   ", want, wanted)
+			}
+			return text
+		}
+		line(out, dim, fmt.Sprintf("%s%s%-*s   CHECKED", indent, columns(header, "WANTED"), seen, status))
 		var issues []string
 		for _, w := range group {
 			color := ""
@@ -173,7 +214,7 @@ func (l watchlist) print(out io.Writer) {
 			}
 			label := s.text(blue, fmt.Sprintf("%-*s", id, tag(w.ID)))
 			value := s.text(color, fmt.Sprintf("%-*s", seen, w.available()))
-			fmt.Fprintf(out, "%s  %-*s   %-*s   %s   %s\n", label, pkg, w.Package, want, w.wanted(), value, age(time.Since(w.Checked)))
+			fmt.Fprintf(out, "%s  %s%s   %s\n", label, columns(w.name(), w.wanted()), value, age(time.Since(w.Checked)))
 		}
 		if len(issues) != 0 {
 			line(out, red, indent+strings.Join(issues, ", "))
@@ -232,14 +273,14 @@ func showChecks(out, errOut io.Writer, watches []watch, success string) error {
 	issues := &checkOutput{style: colors(errOut), out: errOut}
 	const longName = 24
 	for i, group := range groups(watches) {
-		id, name, width := 0, 0, 0
+		id, nameWidth, width := 0, 0, 0
 		rev := ""
 		footer := issues
 		rows := make([]checkRow, len(group))
 		for i, w := range group {
 			id = max(id, len(tag(w.ID)))
-			if len(w.Package) <= longName {
-				name = max(name, len(w.Package))
+			if n := len(w.name()); n <= longName {
+				nameWidth = max(nameWidth, n)
 			}
 			if w.Error == "" {
 				rev = w.Revision
@@ -259,14 +300,15 @@ func showChecks(out, errOut io.Writer, watches []watch, success string) error {
 		indent := strings.Repeat(" ", id+2)
 		for i, w := range group {
 			row := rows[i]
-			prefix := row.dst.text(blue, fmt.Sprintf("%-*s", id, tag(w.ID))) + "  " + row.dst.text(bold, w.Package) + ":"
+			name := w.name()
+			prefix := row.dst.text(blue, fmt.Sprintf("%-*s", id, tag(w.ID))) + "  " + row.dst.text(bold, name) + ":"
 			switch {
-			case len(w.Package) > longName:
+			case len(name) > longName:
 				prefix += "\n" + indent
 			case len(group) == 1:
 				prefix += " "
 			default:
-				prefix += strings.Repeat(" ", name-len(w.Package)+2)
+				prefix += strings.Repeat(" ", nameWidth-len(name)+2)
 			}
 			if row.note != "" {
 				row.value += strings.Repeat(" ", width-row.width+3) + row.note

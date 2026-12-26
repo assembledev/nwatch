@@ -12,19 +12,26 @@ import (
 
 const usage = `Usage: nwatch COMMAND [ARGS]
 
-  probe [OPTIONS] PACKAGE ['>=VERSION']   Check once (exit 1 if waiting)
-  add   [OPTIONS] PACKAGE ['>=VERSION']   Save a watch if still waiting
+  probe [OPTIONS] TARGET                  Check once (exit 1 if waiting)
+  add   [OPTIONS] TARGET                  Save a watch if still waiting
   list                                    Show saved results offline
   check [ID]                              Check one or all watches
   rm ID                                   Cancel a watch
 
+Targets for probe and add:
+  PACKAGE ['>=VERSION']
+  --pr NUMBER       Nixpkgs pull request
+  --commit SHA      Nixpkgs commit (7-40 hex digits)
+
 Options for probe and add:
   --branch BRANCH   Nixpkgs branch (default: nixos-unstable)
-  --system SYSTEM   Nix system (default: local system)`
+  --system SYSTEM   Nix system for packages (default: local system)`
 
 var (
 	attributePath  = regexp.MustCompile(`^[a-zA-Z0-9_+@'-]+(\.[a-zA-Z0-9_+@'-]+)*$`)
 	minimumVersion = regexp.MustCompile(`^>=[a-zA-Z0-9][a-zA-Z0-9._+~-]*$`)
+	prNumber       = regexp.MustCompile(`^[1-9][0-9]*$`)
+	commitSHA      = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
 )
 
 func main() {
@@ -85,28 +92,48 @@ func runSaved(command string, args []string, resolve func(string) (string, error
 func runTarget(command string, args []string, resolve func(string) (string, error)) int {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	branch := flags.String("branch", "nixos-unstable", "")
-	system := flags.String("system", "", "")
+	var t target
+	flags.StringVar(&t.Branch, "branch", "nixos-unstable", "")
+	flags.StringVar(&t.System, "system", "", "")
+	flags.Func("pr", "", func(value string) error {
+		if !prNumber.MatchString(value) {
+			return fmt.Errorf("expected a positive PR number")
+		}
+		t.PR = value
+		return nil
+	})
+	flags.Func("commit", "", func(value string) error {
+		if !commitSHA.MatchString(value) {
+			return fmt.Errorf("expected 7-40 hex digits")
+		}
+		t.Commit = strings.ToLower(value)
+		return nil
+	})
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return help()
 		}
 		return fail("%v", err)
 	}
-	if *branch == "" || flags.NArg() < 1 || flags.NArg() > 2 {
+	switch {
+	case t.Branch == "":
+		return fail("expected a branch name")
+	case t.isChange():
+		if flags.NArg() != 0 || t.System != "" || (t.PR != "" && t.Commit != "") {
+			return fail("use --pr or --commit without a package, version or --system")
+		}
+	case flags.NArg() < 1 || flags.NArg() > 2:
 		line(os.Stderr, red, usage)
 		return 2
-	}
-	attr := flags.Arg(0)
-	if !attributePath.MatchString(attr) {
+	case !attributePath.MatchString(flags.Arg(0)):
 		return fail("expected a package attribute like hello or python3Packages.requests")
-	}
-	if flags.NArg() == 2 && !minimumVersion.MatchString(flags.Arg(1)) {
+	case flags.NArg() == 2 && !minimumVersion.MatchString(flags.Arg(1)):
 		return fail("expected a quoted minimum version, e.g. '>=2.4'")
+	default:
+		t.Package = flags.Arg(0)
+		t.Minimum = strings.TrimPrefix(flags.Arg(1), ">=")
 	}
-	minimum := strings.TrimPrefix(flags.Arg(1), ">=")
 
-	t := target{Package: attr, Minimum: minimum, Branch: *branch, System: *system}
 	if command == "add" {
 		return addWatch(t, resolve)
 	}

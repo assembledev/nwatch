@@ -148,7 +148,7 @@ func TestDeliveryRetry(t *testing.T) {
 	rev := pinnedRevision(t)
 	alerts := recordNotifications(t)
 	seedWatches(t, watch{
-		target:   target{"hello", "2.9", "main", "x86_64-linux"},
+		target:   target{Package: "hello", Minimum: "2.9", Branch: "main", System: "x86_64-linux"},
 		Revision: "old", Version: "2.8",
 	})
 	resolve := func(string) (string, error) { return rev, nil }
@@ -216,7 +216,7 @@ func TestOverlappingChecks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			alerts := recordNotifications(t)
 			seedWatches(t, watch{
-				target:   target{"hello", "", "main", "x86_64-linux"},
+				target:   target{Package: "hello", Branch: "main", System: "x86_64-linux"},
 				Revision: "abc", Match: true, Checked: time.Now().UTC(),
 			})
 			code := run([]string{"check", "1"}, func(string) (string, error) {

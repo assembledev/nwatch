@@ -121,8 +121,16 @@ func pending(watches []watch, resolve func(string) (string, error)) map[batch][]
 			switch {
 			case err != nil:
 				w.failed(fmt.Sprintf("cannot resolve %s: %v", branch, err))
-			case w.Revision != "" && w.Revision == rev && w.Error == "":
+			// A PR may merge or close even if the watched branch hasn't moved.
+			case w.Revision != "" && w.Revision == rev && w.Error == "" && (w.PR == "" || w.Match):
 				w.Checked = time.Now().UTC()
+			case w.isChange():
+				r, err := w.probeChange(rev)
+				if err != nil {
+					w.failed(err.Error())
+				} else {
+					w.record(r)
+				}
 			default:
 				key := batch{rev, w.System}
 				batches[key] = append(batches[key], w)
@@ -150,16 +158,23 @@ func refresh(watches []watch, resolve func(string) (string, error)) map[int]upda
 			case results[i].Invalid != "":
 				w.failed(results[i].Invalid)
 			default:
-				r := results[i]
-				if r.Version != w.Version {
-					w.Previous = w.Version
-				}
-				w.Revision, w.Version, w.Match = r.Revision, r.Version, r.Match
-				w.Checked, w.Error, w.LastGood = time.Now().UTC(), "", time.Time{}
+				w.record(results[i])
 			}
 		}
 	}
 	return updates
+}
+
+func (w *watch) record(r result) {
+	w.PRState = r.PRState
+	if r.Title != "" {
+		w.Title = r.Title
+	}
+	if r.Version != w.Version {
+		w.Previous = w.Version
+	}
+	w.Revision, w.Version, w.Match = r.Revision, r.Version, r.Match
+	w.Checked, w.Error, w.LastGood = time.Now().UTC(), "", time.Time{}
 }
 
 func (w *watch) failed(message string) {
