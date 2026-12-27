@@ -175,16 +175,18 @@ func (l watchlist) print(out io.Writer) {
 		if i > 0 {
 			fmt.Fprintln(out)
 		}
-		header, status := "PACKAGE", "ON BRANCH"
+		header, status, title := "PACKAGE", "ON BRANCH", ""
 		if group[0].isChange() {
-			header, status = "CHANGE", "STATUS"
+			header, status, title = "CHANGE", "STATUS", "TITLE"
 		}
 		id, pkg, want, seen := 0, len(header), len("WANTED"), len(status)
+		now, checked := time.Now(), len("CHECKED")
 		for _, w := range group {
 			id = max(id, len(tag(w.ID)))
 			pkg = max(pkg, len(w.name()))
 			want = max(want, len(w.wanted()))
 			seen = max(seen, utf8.RuneCountInString(w.available()))
+			checked = max(checked, len(age(now.Sub(w.Checked))))
 		}
 		indent := strings.Repeat(" ", id+2)
 		columns := func(name, wanted string) string {
@@ -194,7 +196,13 @@ func (l watchlist) print(out io.Writer) {
 			}
 			return text
 		}
-		line(out, dim, fmt.Sprintf("%s%s%-*s   CHECKED", indent, columns(header, "WANTED"), seen, status))
+		lastColumns := func(when, title string) string {
+			if title == "" {
+				return when
+			}
+			return fmt.Sprintf("%-*s   %s", checked, when, title)
+		}
+		line(out, dim, fmt.Sprintf("%s%s%-*s   %s", indent, columns(header, "WANTED"), seen, status, lastColumns("CHECKED", title)))
 		var issues []string
 		for _, w := range group {
 			color := ""
@@ -214,7 +222,7 @@ func (l watchlist) print(out io.Writer) {
 			}
 			label := s.text(blue, fmt.Sprintf("%-*s", id, tag(w.ID)))
 			value := s.text(color, fmt.Sprintf("%-*s", seen, w.available()))
-			fmt.Fprintf(out, "%s  %s%s   %s\n", label, columns(w.name(), w.wanted()), value, age(time.Since(w.Checked)))
+			fmt.Fprintf(out, "%s  %s%s   %s\n", label, columns(w.name(), w.wanted()), value, lastColumns(age(now.Sub(w.Checked)), w.Title))
 		}
 		if len(issues) != 0 {
 			line(out, red, indent+strings.Join(issues, ", "))
@@ -290,7 +298,7 @@ func showChecks(out, errOut io.Writer, watches []watch, success string) error {
 				dst, footer = report, report
 			}
 			rows[i] = w.change(dst, success)
-			if rows[i].note != "" {
+			if rows[i].note != "" || w.Title != "" {
 				width = max(width, rows[i].width)
 			}
 		}
@@ -310,8 +318,15 @@ func showChecks(out, errOut io.Writer, watches []watch, success string) error {
 			default:
 				prefix += strings.Repeat(" ", nameWidth-len(name)+2)
 			}
+			if w.Title != "" {
+				row.note = strings.TrimSpace(row.note + "   " + w.Title)
+			}
 			if row.note != "" {
-				row.value += strings.Repeat(" ", width-row.width+3) + row.note
+				gap := 3
+				if w.Error == "" {
+					gap += width - row.width
+				}
+				row.value += strings.Repeat(" ", gap) + row.note
 			}
 			row.dst.line(prefix + row.value)
 			if w.NotifyError != "" {

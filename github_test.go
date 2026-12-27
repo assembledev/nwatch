@@ -69,13 +69,12 @@ func TestChangeWatches(t *testing.T) {
 	}
 	out.Reset()
 	list.print(&out)
-	if strings.Contains(out.String(), "hello:") {
-		t.Fatalf("titles in compact list:\n%s", out.String())
-	}
-	for _, want := range []string{"CHANGE", "PR #42", "open", "commit def5678", "not on branch", "master\n"} {
-		if !strings.Contains(out.String(), want) {
-			t.Fatalf("missing %q in list:\n%s", want, out.String())
-		}
+	if want := `    CHANGE           STATUS          CHECKED   TITLE
+#1  PR #42           open            now       hello: fix build
+#2  commit def5678   not on branch   now       hello: fix tests
+    master
+`; out.String() != want {
+		t.Fatalf("list:\n%s\nwant:\n%s", out.String(), want)
 	}
 
 	for _, status := range []string{"closed", "open", "merged"} {

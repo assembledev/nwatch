@@ -40,6 +40,27 @@ func TestNixDiff(t *testing.T) {
 	}
 }
 
+func TestCheckChangeTitles(t *testing.T) {
+	watches := []watch{
+		{ID: 6, target: target{PR: "42", Branch: "main"}, PRState: "open", Title: "hello: fix build", Revision: "abc"},
+		{ID: 7, target: target{PR: "43", Branch: "main"}, PRState: "merged", Title: "hello: fix tests", Revision: "abc"},
+	}
+	var out strings.Builder
+	want := `#6  PR #42:  open     hello: fix build
+#7  PR #43:  merged   hello: fix tests
+    main@abc
+`
+	if err := showChecks(&out, &out, watches, "matched"); err != nil || out.String() != want {
+		t.Fatalf("check:\n%s\nwant:\n%s", out.String(), want)
+	}
+
+	out.Reset()
+	commit := watch{ID: 8, target: target{Commit: "def5678", Branch: "main"}, Match: true, Title: "hello: update", Revision: "abc"}
+	if err := showChecks(&out, &out, []watch{commit}, "notified"); err != nil || out.String() != "#8  commit def5678: on branch   notified   hello: update\n    main@abc\n" {
+		t.Fatal(out.String())
+	}
+}
+
 func TestCheckFailureOutput(t *testing.T) {
 	watches := []watch{
 		{ID: 1, target: target{Package: "edgepad", Branch: "nixos-unstable", System: "x86_64-linux"}, Revision: "abc"},
